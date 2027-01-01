@@ -147,6 +147,7 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 	public function test_a_new_date_with_a_falsy_id_is_created() {
 		$event_id = $this->create_event_with_dates();
 		$existing = se_event_get_event_dates( $event_id );
+		$before   = $this->event_date_ids( $event_id );
 		$new      = strtotime( '+3 days' );
 
 		$payload = array_map(
@@ -184,7 +185,7 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 
 		$this->assertCount( 3, $after, 'The falsy-ID date should have been created alongside the existing two.' );
 		$this->assertSame(
-			array( $existing[0]['id'], $existing[1]['id'] ),
+			$before,
 			array_slice( $after, 0, 2 ),
 			'The existing dates should keep their IDs.'
 		);
@@ -230,10 +231,8 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 	 */
 	public function test_a_date_omitted_from_the_payload_is_removed() {
 		$event_id = $this->create_event_with_dates();
-		$before   = $this->event_date_ids( $event_id );
-
-		$kept    = se_event_get_event_dates( $event_id )[0];
-		$request = new WP_REST_Request( 'POST', '/simple-events/event-dates/' . $event_id . '/sync' );
+		$kept     = se_event_get_event_dates( $event_id )[0];
+		$request  = new WP_REST_Request( 'POST', '/simple-events/event-dates/' . $event_id . '/sync' );
 		$request->set_param( 'event_id', $event_id );
 		$request->set_param(
 			'dates',
@@ -255,6 +254,6 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 		$after = $this->event_date_ids( $event_id );
 
 		$this->assertCount( 1, $after, 'The omitted date should have been removed.' );
-		$this->assertSame( array( $before[0] ), $after, 'The kept date should keep its ID.' );
+		$this->assertSame( array( $kept['id'] ), $after, 'The kept date should keep its ID.' );
 	}
 }
