@@ -121,8 +121,8 @@ class SE_Calendar_Export {
 					$start_timestamp = (int) $event_date['start_date'];
 					$end_timestamp   = is_numeric( $event_date['end_date'] ) ? max( $start_timestamp, (int) $event_date['end_date'] ) : $start_timestamp;
 
-					// In the event's timezone, so an all-day event keeps its own days.
-					$timezone   = se_get_timezone( get_post_meta( $event_id, 'se_event_timezone', true ) );
+					// Timed events are exported in UTC, so this only decides the days of an all-day event.
+					$timezone   = se_get_all_day_timezone( $event_id, $start_timestamp );
 					$date_start = ( new \DateTimeImmutable( 'now', $timezone ) )->setTimestamp( $start_timestamp );
 					$date_end   = ( new \DateTimeImmutable( 'now', $timezone ) )->setTimestamp( $end_timestamp );
 

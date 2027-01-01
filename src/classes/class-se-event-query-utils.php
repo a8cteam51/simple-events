@@ -251,7 +251,7 @@ class SE_Event_Query_Utils {
 		// picks from the dates the main query can return.
 		$time_filter = '';
 		$meta_query  = $query->get( 'meta_query' );
-		if ( ! empty( $meta_query ) && is_array( $meta_query ) ) {
+		if ( ! empty( $meta_query ) && is_array( $meta_query ) && 'OR' !== strtoupper( $meta_query['relation'] ?? 'AND' ) ) {
 			foreach ( $meta_query as $meta_condition ) {
 				if (
 					! isset( $meta_condition['key'], $meta_condition['value'], $meta_condition['compare'] )

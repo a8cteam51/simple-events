@@ -153,8 +153,9 @@ class SE_Calendar {
 
 		// Fetch the whole visible grid in a single query, bucketed per day,
 		// instead of one query per calendar cell (the old N+1 hot spot).
+		// A day more on each side, as an all-day event in another timezone can start or end there.
 		$range_events = $this->bucket_event_dates_by_day(
-			SE_Event_Query_Utils::get_event_dates_for_range( $start_day->getTimestamp(), $end_day->getTimestamp() ),
+			SE_Event_Query_Utils::get_event_dates_for_range( $start_day->getTimestamp() - DAY_IN_SECONDS, $end_day->getTimestamp() + DAY_IN_SECONDS ),
 			$start_day,
 			$end_day
 		);
@@ -275,7 +276,8 @@ class SE_Calendar {
 		$args = array(
 			'post_type'      => SE_Event_Post_Type::$event_date_post_type,
 			'post_status'    => 'publish',
-			'posts_per_page' => 1,
+			// More than one, as an all-day event in another timezone can belong to the month on screen.
+			'posts_per_page' => 10,
 			'no_found_rows'  => true,
 			'meta_query'     => array(
 				'relation'     => 'AND',
@@ -309,14 +311,37 @@ class SE_Calendar {
 		}
 
 		if ( $query->have_posts() ) {
-			$previous_event = $query->posts[0];
+			foreach ( $query->posts as $previous_event ) {
+				$day = $this->get_first_day( $previous_event );
+				if ( $day && $day < $previous_date_time ) {
+					return $day;
+				}
+			}
+		}
 
-			// Get the start date of the previous event.
-			$previous_event_start_date = get_post_meta( $previous_event->ID, 'se_event_date_start', true );
-			return is_numeric( $previous_event_start_date ) ? se_create_date_time_from_timestamp( $previous_event_start_date ) : null;
-		} else {
+		return null;
+	}
+
+	/**
+	 * Get the first day that a date is shown on.
+	 *
+	 * @since 2.4.3
+	 *
+	 * @param WP_Post $date The event date post.
+	 *
+	 * @return DateTime|null
+	 */
+	private function get_first_day( WP_Post $date ): ?DateTime {
+		$start = get_post_meta( $date->ID, 'se_event_date_start', true );
+		if ( ! is_numeric( $start ) ) {
 			return null;
 		}
+
+		$timezone = get_post_meta( $date->ID, 'se_event_all_day', true )
+			? se_get_all_day_timezone( $date->post_parent, $start )
+			: wp_timezone();
+
+		return $this->create_date_time( se_create_date_time_from_timestamp( $start, $timezone )->format( 'Y-m-d' ) );
 	}
 
 	/**
@@ -402,9 +427,8 @@ class SE_Calendar {
 		if ( empty( $next_event ) ) {
 			return null;
 		}
-		// Get the start date of the next event.
-		$next_event_start_date = get_post_meta( $next_event->ID, 'se_event_date_start', true );
-		return is_numeric( $next_event_start_date ) ? se_create_date_time_from_timestamp( $next_event_start_date ) : null;
+
+		return $this->get_first_day( $next_event );
 	}
 
 
@@ -494,7 +518,7 @@ class SE_Calendar {
 	private static function get_display_timezone( array $event_date ): DateTimeZone {
 		return empty( $event_date['event_all_day'] )
 			? wp_timezone()
-			: se_get_timezone( get_post_meta( $event_date['event_id'], 'se_event_timezone', true ) );
+			: se_get_all_day_timezone( $event_date['event_id'], $event_date['event_start_date'] );
 	}
 
 	/**

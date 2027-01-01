@@ -174,4 +174,57 @@ class EventFeedQueryTest extends WP_UnitTestCase {
 		$this->assertSame( array( $event ), $found( $used ) );
 		$this->assertSame( array(), $found( $empty ) );
 	}
+
+	/**
+	 * A Query Loop that inherits its taxonomy lists every event on the archive of an unrelated taxonomy.
+	 *
+	 * @return void
+	 */
+	public function test_query_loop_on_an_unrelated_archive_lists_every_event() {
+		register_taxonomy( 'se_test_brand', 'post', array( 'public' => true ) );
+		$brand = $this->factory->term->create( array( 'taxonomy' => 'se_test_brand' ) );
+		wp_set_object_terms( $this->factory->post->create(), $brand, 'se_test_brand' );
+		$this->make_event( 'An event', array( '+5 days' ) );
+
+		$this->go_to( get_term_link( $brand ) );
+		$this->assertTrue( is_tax( 'se_test_brand' ) );
+
+		$html = do_blocks(
+			'<!-- wp:query {"query":{"perPage":10,"postType":"se-event","order":"asc","orderBy":"date","inherit":false,"inheritTaxQuery":true,"feedType":"default"},"namespace":"se-events/query-loop-events"} --><div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template --></div><!-- /wp:query -->'
+		);
+		SE_Event_Query_Utils::remove_event_query_filters();
+		unregister_taxonomy( 'se_test_brand' );
+
+		$this->assertStringContainsString( 'An event', $html );
+	}
+
+	/**
+	 * Custom code can ask for events that match either of two dates.
+	 *
+	 * @return void
+	 */
+	public function test_either_of_two_date_conditions_can_match() {
+		$this->make_event( 'Running now', array( '-1 hour' ) );
+		$this->make_event( 'Past', array( '-5 days' ) );
+
+		$now   = array(
+			'value'   => time(),
+			'compare' => '>=',
+		);
+		$query = array(
+			'post_type'  => 'se-event-date',
+			'meta_query' => array(
+				'relation' => 'OR',
+				array( 'key' => 'se_event_date_start' ) + $now,
+				array( 'key' => 'se_event_date_end' ) + $now,
+			),
+			'unique_parents' => true,
+			'feed_order'     => 'ASC',
+		);
+		add_filter( 'posts_where', array( 'SE_Event_Query_Utils', 'filter_event_dates_where' ), 10, 2 );
+		$posts = ( new WP_Query( $query ) )->posts;
+		SE_Event_Query_Utils::remove_event_query_filters();
+
+		$this->assertSame( array( 'Running now' ), array_map( fn( $post ) => get_the_title( $post->post_parent ), $posts ) );
+	}
 }

@@ -73,6 +73,7 @@ function se_empty_cart_before_adding_tickets( $passed, $product_id, $quantity = 
 
 		if (
 			$ticket &&
+			$quantity > 0 &&
 			! $ticket->is_type( 'variable' ) && // No variation was chosen.
 			$ticket->is_purchasable() &&
 			$ticket->is_in_stock() &&

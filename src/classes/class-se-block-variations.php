@@ -90,10 +90,10 @@ class SE_Block_Variations {
 		$feed_type  = $parsed_block['attrs']['query']['feedType'];
 		$feed_order = $parsed_block['attrs']['query']['order'];
 
-		// Inherit taxonomy query from global WP_Query if in taxonomy archive context
+		// Inherit the taxonomy query on an archive of an event taxonomy. No event matches any other.
 		if ( ! empty( $parsed_block['attrs']['query']['inheritTaxQuery'] ) ) {
 			global $wp_query;
-			if ( is_tax() && ! empty( $wp_query->tax_query ) ) {
+			if ( is_tax( get_object_taxonomies( SE_Event_Post_Type::$post_type ) ) && ! empty( $wp_query->tax_query ) ) {
 				$query['tax_query'] = $wp_query->tax_query->queries;
 			}
 		}

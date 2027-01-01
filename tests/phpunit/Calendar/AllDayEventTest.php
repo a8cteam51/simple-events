@@ -162,4 +162,68 @@ class AllDayEventTest extends WP_UnitTestCase {
 		$this->assertFalse( se_event_is_expired( $this->make_event( $day( 'today' ), $day( 'today' ) ) ), 'Today' );
 		$this->assertTrue( se_event_is_expired( $this->make_event( $day( '-3 days' ), $day( '-1 day' ) ) ), 'Finished yesterday' );
 	}
+
+	/**
+	 * Earlier versions saved the site's day for an event in another timezone. It is still one day.
+	 *
+	 * @dataProvider timezones
+	 *
+	 * @param string $site  The site's timezone.
+	 * @param string $event The event's timezone.
+	 *
+	 * @return void
+	 */
+	public function test_days_saved_by_earlier_versions_are_kept( string $site, string $event ) {
+		update_option( 'timezone_string', $site );
+		$event_id = $this->make_event( '2026-03-10', '2026-03-10' );
+		update_post_meta( $event_id, 'se_event_timezone', $event );
+
+		$days = array();
+		foreach ( SE_Calendar::get_instance()->get_month_days( '2026-03-01' )['days'] as $day ) {
+			if ( ! empty( $day['events'] ) ) {
+				$days[] = $day['date_formatted'];
+			}
+		}
+		$this->assertSame( array( '2026-03-10' ), $days );
+
+		$export = $this->export( $event_id );
+		$this->assertStringContainsString( 'DTSTART;VALUE=DATE:20260310', $export );
+		$this->assertStringNotContainsString( '20260309', $export );
+		$this->assertStringNotContainsString( '20260312', $export );
+	}
+
+	/**
+	 * The arrows lead to the month that shows the event, and never to the month on screen.
+	 *
+	 * @return void
+	 */
+	public function test_arrows_lead_to_the_month_of_the_event() {
+		update_option( 'timezone_string', 'America/New_York' );
+		$this->make_event( '2026-02-10', '2026-02-10' );
+		$this->make_event( '2026-03-01', '2026-03-01', 'Europe/London' );
+		$calendar = SE_Calendar::get_instance();
+		$month    = function ( string $date ) use ( $calendar ) {
+			return $calendar->create_date_time( $date );
+		};
+
+		$this->assertSame( '2026-03', $calendar->get_previous_month_with_events( $month( '2026-04-01' ) )->format( 'Y-m' ) );
+		$this->assertSame( '2026-02', $calendar->get_previous_month_with_events( $month( '2026-03-01' ) )->format( 'Y-m' ) );
+
+		wp_delete_post( get_posts( array( 'post_type' => 'se-event', 'order' => 'ASC', 'orderby' => 'ID' ) )[0]->ID, true );
+		$this->assertSame( '2026-03', $calendar->get_next_month_with_events( $month( '2026-01-01' ) )->format( 'Y-m' ) );
+	}
+
+	/**
+	 * An event on the first or last cell of the grid shows, however far its timezone is from the site's.
+	 *
+	 * @return void
+	 */
+	public function test_event_at_the_edge_of_the_grid_shows() {
+		update_option( 'timezone_string', 'Pacific/Auckland' );
+		update_option( 'start_of_week', 1 );
+		$this->make_event( '2027-02-28', '2027-02-28', 'Pacific/Pago_Pago' );
+
+		$days = array_column( SE_Calendar::get_instance()->get_month_days( '2027-02-01' )['days'], 'events', 'date_formatted' );
+		$this->assertCount( 1, $days['2027-02-28'] );
+	}
 }

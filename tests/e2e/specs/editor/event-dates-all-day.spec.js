@@ -107,6 +107,11 @@ test.describe( 'on a site with daylight saving', () => {
 
 		await chooseTimezone( page, 'Asia/Tokyo' );
 		await chooseTimezone( page, 'Same as site' );
+		await expect(
+			canvas( page )
+				.getByText( /12:00 pm/i )
+				.first()
+		).toBeVisible();
 		await allDay.check();
 		await page.locator( '.editor-post-publish-button' ).click();
 		await waitForSaveQuiet( page, 1500 );

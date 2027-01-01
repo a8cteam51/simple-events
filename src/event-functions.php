@@ -518,7 +518,6 @@ function se_event_get_venue( $event_id ) {
  */
 function se_event_is_expired( $event_id ) {
 	$event_dates = se_event_get_event_dates( $event_id );
-	$timezone    = se_get_timezone( get_post_meta( $event_id, 'se_event_timezone', true ) );
 
 	$latest_date = null;
 	foreach ( $event_dates as $date ) {
@@ -527,7 +526,7 @@ function se_event_is_expired( $event_id ) {
 
 		// An all-day event lasts until the end of its last day.
 		if ( $date['all_day'] ) {
-			$last_day = se_create_date_time_from_timestamp( max( (int) $date['start_date'], (int) $end_date ), $timezone );
+			$last_day = se_create_date_time_from_timestamp( max( (int) $date['start_date'], (int) $end_date ), se_get_all_day_timezone( $event_id, $date['start_date'] ) );
 			$end_date = $last_day->setTime( 23, 59, 59 )->getTimestamp();
 		}
 
@@ -867,6 +866,28 @@ function se_get_timezone( $timezone ): DateTimeZone {
 	} catch ( Throwable $e ) {
 		return wp_timezone();
 	}
+}
+
+/**
+ * Get the timezone whose days an all-day date covers.
+ *
+ * This is the event's timezone. Before 2.4.3 the editor saved the site's days
+ * for every event, so a date that only starts at midnight there uses the site's.
+ *
+ * @since 2.4.3
+ *
+ * @param integer $event_id   The event.
+ * @param mixed   $start_date The start of the date, as a timestamp.
+ *
+ * @return DateTimeZone
+ */
+function se_get_all_day_timezone( $event_id, $start_date ): DateTimeZone {
+	$timezone           = se_get_timezone( get_post_meta( $event_id, 'se_event_timezone', true ) );
+	$starts_at_midnight = static function ( DateTimeZone $zone ) use ( $start_date ): bool {
+		return '00:00:00' === wp_date( 'H:i:s', (int) $start_date, $zone );
+	};
+
+	return ! $starts_at_midnight( $timezone ) && $starts_at_midnight( wp_timezone() ) ? wp_timezone() : $timezone;
 }
 
 /**
