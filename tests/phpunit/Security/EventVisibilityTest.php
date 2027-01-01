@@ -121,18 +121,67 @@ class EventVisibilityTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * With each date as its own event, feeds leave out a date whose event is not published.
+	 * The statuses of an event that visitors cannot see.
+	 *
+	 * @return array
+	 */
+	public function hidden_statuses(): array {
+		return array(
+			'scheduled' => array( 'future' ),
+			'draft'     => array( 'draft' ),
+			'private'   => array( 'private' ),
+		);
+	}
+
+	/**
+	 * A published date of an event that is not published, as an earlier version left it, stays out of the REST API.
+	 *
+	 * @dataProvider hidden_statuses
+	 *
+	 * @param string $status The status of the event.
 	 *
 	 * @return void
 	 */
-	public function test_feeds_of_separate_dates_leave_out_unpublished_events() {
+	public function test_rest_api_hides_a_published_date_of_a_hidden_event( string $status ) {
+		global $wpdb;
+
+		$public = $this->make_event( array( 'post_title' => 'Open day' ) );
+		$hidden = $this->make_event();
+		$wpdb->update( $wpdb->posts, array( 'post_status' => $status ), array( 'ID' => $hidden ) );
+		clean_post_cache( $hidden );
+
+		$list = new WP_REST_Request( 'GET', '/wp/v2/se-event-date' );
+		$date = new WP_REST_Request( 'GET', '/wp/v2/se-event-date/' . se_event_get_event_dates( $hidden )[0]['id'] );
+
+		$this->assertSame( array( se_event_get_event_dates( $public )[0]['id'] ), array_column( rest_do_request( $list )->get_data(), 'id' ) );
+		$this->assertSame( 401, rest_do_request( $date )->get_status() );
+
+		// The total must not confirm a guessed title.
+		$list->set_param( 'search', 'Launch' );
+		$this->assertSame( 0, (int) rest_do_request( $list )->get_headers()['X-WP-Total'] );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertCount( 1, rest_do_request( $list )->get_data() );
+		$this->assertSame( 200, rest_do_request( $date )->get_status() );
+	}
+
+	/**
+	 * With each date as its own event, feeds leave out a date whose event is not published.
+	 *
+	 * @dataProvider hidden_statuses
+	 *
+	 * @param string $status The status of the event.
+	 *
+	 * @return void
+	 */
+	public function test_feeds_of_separate_dates_leave_out_unpublished_events( string $status ) {
 		global $wpdb;
 
 		update_option( 'se_options', array( 'treat_each_date_as_own_event' => 'on' ) );
 		$this->make_event( array( 'post_title' => 'Open day' ) );
 		$hidden = $this->make_event();
-		// As an earlier version left it: the event is scheduled and its date is published.
-		$wpdb->update( $wpdb->posts, array( 'post_status' => 'future' ), array( 'ID' => $hidden ) );
+		// As an earlier version left it: the date is published and the event is not.
+		$wpdb->update( $wpdb->posts, array( 'post_status' => $status ), array( 'ID' => $hidden ) );
 		clean_post_cache( $hidden );
 
 		$feed = do_blocks( '<!-- wp:simple-events/upcoming-events /-->' );

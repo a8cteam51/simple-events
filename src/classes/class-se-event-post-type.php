@@ -196,7 +196,7 @@ class SE_Event_Post_Type {
 				'menu_icon'             => 'dashicons-calendar-alt',
 				'show_in_rest'          => true,
 				'rest_base'             => 'se-event-date',
-				'rest_controller_class' => 'WP_REST_Posts_Controller',
+				'rest_controller_class' => 'SE_Event_Date_REST_Controller',
 				'capabilities'          => array(
 					'create_posts' => 'do_not_allow', // Disable creation of new event dates.
 				),
