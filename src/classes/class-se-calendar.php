@@ -50,6 +50,14 @@ class SE_Calendar {
 				'permission_callback' => function () {
 					return true;
 				},
+				'args'                => array(
+					'date'       => array(
+						'type' => array( 'string', 'null' ),
+					),
+					'attributes' => array(
+						'type' => array( 'object', 'null' ),
+					),
+				),
 			)
 		);
 	}
@@ -187,17 +195,14 @@ class SE_Calendar {
 	 * @return WP_REST_Response
 	 */
 	public function api_get_month_days( WP_REST_Request $request ) {
-		// Get the body from the request.
-		$request_body = $request->get_json_params();
-
 		// Check if the request has a date.
-		$request_date = $request_body['date'];
+		$request_date = $request->get_param( 'date' );
 
 		if ( ! $request_date ) {
 			$request_date = 'now';
 		}
 
-		$request_attributes = isset( $request_body['attributes'] ) ? $request_body['attributes'] : array();
+		$request_attributes = (array) $request->get_param( 'attributes' );
 		$sequential_months  = isset( $request_attributes['sequentialMonths'] ) ? (bool) $request_attributes['sequentialMonths'] : false;
 		$request_date_time  = $this->create_date_time( $request_date );
 		$previous_date_time = self::get_instance()->get_previous_month_with_events( $request_date_time, $sequential_months );
@@ -205,6 +210,12 @@ class SE_Calendar {
 
 		if ( ! $request_attributes ) {
 			$request_attributes = array( 'align' => 'wide' );
+		}
+
+		// Drop values of the wrong type and fill in the defaults, as WordPress does when it renders the block.
+		$block_type = WP_Block_Type_Registry::get_instance()->get_registered( 'simple-events/calendar' );
+		if ( $block_type ) {
+			$request_attributes = $block_type->prepare_attributes_for_render( $request_attributes );
 		}
 
 		$month_data = $this->get_month_days( $request_date );
@@ -302,7 +313,7 @@ class SE_Calendar {
 
 			// Get the start date of the previous event.
 			$previous_event_start_date = get_post_meta( $previous_event->ID, 'se_event_date_start', true );
-			return se_create_date_time_from_timestamp( $previous_event_start_date );
+			return is_numeric( $previous_event_start_date ) ? se_create_date_time_from_timestamp( $previous_event_start_date ) : null;
 		} else {
 			return null;
 		}
@@ -393,7 +404,7 @@ class SE_Calendar {
 		}
 		// Get the start date of the next event.
 		$next_event_start_date = get_post_meta( $next_event->ID, 'se_event_date_start', true );
-		return se_create_date_time_from_timestamp( $next_event_start_date );
+		return is_numeric( $next_event_start_date ) ? se_create_date_time_from_timestamp( $next_event_start_date ) : null;
 	}
 
 
@@ -426,10 +437,13 @@ class SE_Calendar {
 					continue;
 				}
 
+				// Until the password is entered, only the title and dates are public.
+				$is_protected = post_password_required( $parent_post );
+
 				$event['ID']            = $parent_post->ID;
 				$event['post_title']    = $parent_post->post_title;
-				$event['post_content']  = $parent_post->post_content;
-				$event['post_excerpt']  = $parent_post->post_excerpt;
+				$event['post_content']  = $is_protected ? '' : $parent_post->post_content;
+				$event['post_excerpt']  = $is_protected ? '' : $parent_post->post_excerpt;
 				$event['post_date']     = $parent_post->post_date;
 				$event['post_date_gmt'] = $parent_post->post_date_gmt;
 				$event['post_modified'] = $parent_post->post_modified;

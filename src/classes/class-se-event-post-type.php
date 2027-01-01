@@ -50,6 +50,7 @@ class SE_Event_Post_Type {
 	 */
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'register_post_type' ) );
+		add_filter( 'rest_prepare_' . self::$post_type, array( __CLASS__, 'hide_protected_meta_in_rest' ), 10, 3 );
 		add_action( 'init', array( __CLASS__, 'register_taxonomy' ) );
 		add_action( 'init', array( __CLASS__, 'register_meta' ) );
 		add_action( 'init', array( __CLASS__, 'maybe_flush_rewrite_rules' ), 15 );
@@ -244,6 +245,38 @@ class SE_Event_Post_Type {
 			return true;
 		}
 		return $is_protected;
+	}
+
+	/**
+	 * Leave a protected event's details out of the REST API, as core does with its content.
+	 *
+	 * @since 2.4.3
+	 *
+	 * @param WP_REST_Response $response The response object.
+	 * @param WP_Post          $post     The event.
+	 * @param WP_REST_Request  $request  The request object.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public static function hide_protected_meta_in_rest( $response, $post, $request ) {
+		if ( '' === $post->post_password ) {
+			return $response;
+		}
+
+		$controller = get_post_type_object( $post->post_type )->get_rest_controller();
+		if ( $controller instanceof WP_REST_Posts_Controller && $controller->can_access_password_content( $post, $request ) ) {
+			return $response;
+		}
+
+		$data = $response->get_data();
+		foreach ( array( 'se_event_location', 'se_event_venue', 'se_event_external_link', 'se_event_external_link_label' ) as $key ) {
+			if ( isset( $data['meta'][ $key ] ) ) {
+				$data['meta'][ $key ] = '';
+			}
+		}
+		$response->set_data( $data );
+
+		return $response;
 	}
 
 	/**

@@ -100,15 +100,19 @@ class SE_Calendar_Export {
 						continue;
 					}
 
-					if ( empty( $event_date['start_date'] ) || empty( $event_date['end_date'] ) ) {
+					if ( empty( $event_date['start_date'] ) || ! is_numeric( $event_date['start_date'] ) ) {
 						continue;
 					}
 
+					// Without a usable end, use the start, as the calendar does.
+					$start_timestamp = (int) $event_date['start_date'];
+					$end_timestamp   = is_numeric( $event_date['end_date'] ) ? max( $start_timestamp, (int) $event_date['end_date'] ) : $start_timestamp;
+
 					$date_start = new \DateTimeImmutable();
-					$date_start = $date_start->setTimestamp( $event_date['start_date'] );
+					$date_start = $date_start->setTimestamp( $start_timestamp );
 
 					$date_end = new \DateTimeImmutable();
-					$date_end = $date_end->setTimestamp( $event_date['end_date'] );
+					$date_end = $date_end->setTimestamp( $end_timestamp );
 
 					// Set the start and end as UTC.
 					$start_utc = $date_start->setTimezone( new \DateTimeZone( 'UTC' ) );
@@ -143,7 +147,7 @@ class SE_Calendar_Export {
 
 					// Get the event location from the post meta.
 					$location = get_post_meta( $event_id, 'se_event_location', true );
-					if ( ! empty( $location ) ) {
+					if ( ! empty( $location ) && ! post_password_required( $event_id ) ) {
 						$location_object = new Location( $location );
 						$location_object = apply_filters( 'se_calendar_export_event_location', $location_object, $event_id, $event_date );
 						$event->setLocation( $location_object );

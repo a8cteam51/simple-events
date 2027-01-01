@@ -15,7 +15,8 @@ $se_attributes         = $args['attributes'];
 $se_event_modal_access = boolval( get_post_meta( $se_event->ID, 'se_event_modal_access', true ) );
 $se_show_modal_title   = boolval( get_post_meta( $se_event->ID, 'se_show_modal_title', true ) );
 $se_show_modal_excerpt = boolval( get_post_meta( $se_event->ID, 'se_show_modal_excerpt', true ) );
-$se_show_no_thumbnail  = $se_attributes['showModalWhenNoThumbnails'] ? true : has_post_thumbnail( $se_event );
+$se_has_thumbnail      = has_post_thumbnail( $se_event->ID ) && ! post_password_required( $se_event->ID );
+$se_show_no_thumbnail  = $se_attributes['showModalWhenNoThumbnails'] ? true : $se_has_thumbnail;
 $se_hide_start_time    = property_exists( $se_event, 'hide_start_time' ) ? $se_event->hide_start_time : false;
 $se_hide_end_time      = property_exists( $se_event, 'hide_end_time' ) ? $se_event->hide_end_time : false;
 
@@ -77,7 +78,7 @@ if ( $se_hide_end_time ) {
 <?php if ( $se_has_modal ) : ?>
 	<div class="se-event-modal hidden" id="<?php echo esc_attr( $se_modal_id ); ?>" role="tooltip">
 		<div class="se-event-modal__image">
-			<?php echo get_the_post_thumbnail( $se_event ); ?>
+			<?php echo $se_has_thumbnail ? get_the_post_thumbnail( $se_event->ID ) : ''; ?>
 		</div>
 		<div class="se-event-modal__content">
 			<?php if ( $se_show_modal_title && $se_attributes['showModalTitle'] ) : ?>

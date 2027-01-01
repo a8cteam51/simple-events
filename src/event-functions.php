@@ -556,7 +556,8 @@ function se_event_get_calendar_link( $event_id, $event_date_id = null ) {
 	$external_link      = esc_url( get_post_meta( $event_id, 'se_event_external_link', true ) );
 	$open_external_link = (bool) get_post_meta( $event_id, 'se_open_external_link', true );
 
-	if ( $external_link && $open_external_link ) {
+	// A protected event always links to its own page, which asks for the password.
+	if ( $external_link && $open_external_link && ! post_password_required( $event_id ) ) {
 		return $external_link;
 	}
 
@@ -843,7 +844,28 @@ function se_create_date_time_from_timestamp( $timestamp, $timezone = null ): Dat
 		// todo handle exception
 	}
 
-	return $date_time_object->setTimestamp( $timestamp );
+	return $date_time_object->setTimestamp( (int) $timestamp );
+}
+
+/**
+ * Get a timezone object, falling back to the site's timezone if the name is empty or unknown.
+ *
+ * @since 2.4.3
+ *
+ * @param mixed $timezone The timezone name.
+ *
+ * @return DateTimeZone
+ */
+function se_get_timezone( $timezone ): DateTimeZone {
+	if ( ! is_string( $timezone ) || '' === $timezone ) {
+		return wp_timezone();
+	}
+
+	try {
+		return new DateTimeZone( $timezone );
+	} catch ( Throwable $e ) {
+		return wp_timezone();
+	}
 }
 
 /**
