@@ -710,9 +710,10 @@ function se_event_create_event_date( $event_id, $event_dates ) {
 	}
 
 	// Dates mirror their event's status, so a draft or private event never has
-	// publicly published dates. auto-draft is not a status a date should hold.
+	// publicly published dates. auto-draft is not a status a date should hold,
+	// and WordPress would publish a scheduled date at once.
 	$event_status = get_post_status( $event_id );
-	if ( ! $event_status || 'auto-draft' === $event_status ) {
+	if ( ! $event_status || in_array( $event_status, array( 'auto-draft', 'future' ), true ) ) {
 		$event_status = 'draft';
 	}
 

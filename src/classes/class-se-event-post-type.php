@@ -685,6 +685,7 @@ class SE_Event_Post_Type {
 			} else {
 				// When treating each date as own event, still convert event date posts to parent events
 				// but don't filter for unique parents
+				add_filter( 'posts_where', array( 'SE_Event_Query_Utils', 'filter_event_dates_where' ), 10, 2 );
 				add_filter( 'the_posts', array( 'SE_Event_Query_Utils', 'modify_event_posts' ), 10, 2 );
 			}
 		}
@@ -854,6 +855,11 @@ class SE_Event_Post_Type {
 		// Not statuses a date should ever hold.
 		if ( in_array( $new_status, array( 'auto-draft', 'inherit', 'new' ), true ) ) {
 			return;
+		}
+
+		// WordPress would publish a scheduled date at once, because its own post date has passed.
+		if ( 'future' === $new_status ) {
+			$new_status = 'draft';
 		}
 
 		$children = get_posts(
