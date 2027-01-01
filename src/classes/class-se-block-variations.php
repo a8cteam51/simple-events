@@ -203,9 +203,8 @@ class SE_Block_Variations {
 		if ( ! empty( $args['tax_query'] ) && is_array( $args['tax_query'] ) ) {
 			// Ensure we only get the correct event date for each
 			$post_ids = SE_Event_Query_Utils::get_child_date_posts_from_tax_query( $args['tax_query'] );
-			if ( ! empty( $post_ids ) ) {
-				$args['post__in'] = $post_ids;
-			}
+			// WP_Query ignores an empty post__in, so restrict to an impossible ID.
+			$args['post__in'] = empty( $post_ids ) ? array( 0 ) : $post_ids;
 
 			// Unset the tax query to avoid conflicts.
 			unset( $args['tax_query'] );

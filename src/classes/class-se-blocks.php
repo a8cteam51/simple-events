@@ -589,15 +589,19 @@ class SE_Blocks {
 				&& ! empty( $attributes['dateRange']['from'] )
 				&& ! empty( $attributes['dateRange']['to'] )
 			) {
+				// Both are dates in the site's timezone, and the last day counts in full.
+				$range_start = SE_Calendar::get_instance()->create_date_time( $attributes['dateRange']['from'] );
+				$range_end   = SE_Calendar::get_instance()->create_date_time( $attributes['dateRange']['to'] )->setTime( 23, 59, 59 );
+
 				$events_query_args['meta_query'] = array(
 					array(
 						'key'     => 'se_event_date_start',
-						'value'   => strtotime( $attributes['dateRange']['from'] ),
+						'value'   => $range_start->getTimestamp(),
 						'compare' => '>=',
 					),
 					array(
 						'key'     => 'se_event_date_end',
-						'value'   => strtotime( $attributes['dateRange']['to'] ),
+						'value'   => $range_end->getTimestamp(),
 						'compare' => '<=',
 					),
 				);
@@ -843,8 +847,8 @@ class SE_Blocks {
 			}
 		}
 
-		// Passing Attributes to the calendar block. Required as the API request replaces the block attribute with default array
-		wp_add_inline_script( 'simple-events-calendar-view-script', 'const attributes = ' . wp_json_encode( $attributes ) . ';', 'before' );
+		// Each calendar carries its own attributes. This is for themes that override the container template. Not const, which a second calendar on the page could not declare again.
+		wp_add_inline_script( 'simple-events-calendar-view-script', 'var attributes = ' . wp_json_encode( $attributes ) . ';', 'before' );
 
 		$output = SE_Template_Loader::get_template_part(
 			'calendar/calendar',
