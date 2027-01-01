@@ -1,4 +1,5 @@
 const { test, expect } = require( '@playwright/test' );
+const { execSync } = require( 'child_process' );
 const {
 	openNewEvent,
 	setTitle,
@@ -53,4 +54,66 @@ test( 'All day covers the day in the event timezone, not the site timezone', asy
 	expect( tokyoTime( back.end_date ).slice( 0, 16 ) ).toBe(
 		`${ day }T10:00`
 	);
+} );
+
+test.describe( 'on a site with daylight saving', () => {
+	const seed = ( timezone ) =>
+		execSync(
+			`npx wp-env run cli --env-cwd='wp-content/plugins/simple-events' -- wp eval-file tests/e2e/fixtures/seed-all-day.php ${ timezone }`,
+			{ encoding: 'utf8' }
+		);
+
+	test.afterAll( () => seed( '' ) );
+
+	test( 'All day covers the day after switching back to Same as site', async ( {
+		page,
+	} ) => {
+		const [ , eventId ] = seed( 'America/New_York' ).match( /(\d+)\s*$/m );
+		const newYorkTime = ( timestamp ) =>
+			new Date( Number( timestamp ) * 1000 ).toLocaleTimeString(
+				'en-GB',
+				{
+					timeZone: 'America/New_York',
+				}
+			);
+
+		await page.goto( `/wp-admin/post.php?post=${ eventId }&action=edit` );
+		const allDay = canvas( page ).locator( '.se-all-day-checkbox input' );
+		await page.waitForFunction( () =>
+			window.wp?.data
+				?.select( 'core/block-editor' )
+				?.getBlocks()
+				.some( ( b ) => b.name === 'simple-events/event-info' )
+		);
+		await page.evaluate( () => {
+			const { select, dispatch } = window.wp.data;
+			dispatch( 'core/preferences' ).set(
+				'core/edit-post',
+				'welcomeGuide',
+				false
+			);
+			const { clientId } = select( 'core/block-editor' )
+				.getBlocks()
+				.find( ( b ) => b.name === 'simple-events/event-info' );
+			dispatch( 'core/block-editor' ).updateBlockAttributes( clientId, {
+				editMode: true,
+			} );
+			dispatch( 'core/block-editor' ).selectBlock( clientId );
+			dispatch( 'core/edit-post' ).openGeneralSidebar(
+				'edit-post/block'
+			);
+		} );
+		await expect( allDay ).toBeVisible();
+
+		await chooseTimezone( page, 'Asia/Tokyo' );
+		await chooseTimezone( page, 'Same as site' );
+		await allDay.check();
+		await page.locator( '.editor-post-publish-button' ).click();
+		await waitForSaveQuiet( page, 1500 );
+
+		const { dates } = await fetchChildDates( page, eventId );
+		expect( dates[ 0 ].all_day ).toBe( true );
+		expect( newYorkTime( dates[ 0 ].start_date ) ).toBe( '00:00:00' );
+		expect( newYorkTime( dates[ 0 ].end_date ) ).toBe( '23:59:59' );
+	} );
 } );

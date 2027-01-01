@@ -20,6 +20,7 @@ import {
 	getTimestamp,
 	combineDateAndTime,
 	is12HourTime,
+	TIMEZONE,
 } from '../date-utils';
 
 const DATE_SETTINGS = getSettings();
@@ -304,18 +305,20 @@ const DateTimeGroupNew = ({
 						checked={currentEventDateTime.all_day}
 						onChange={() => {
 							const newEventDateTime = clone(currentEventDateTime);
+							// Empty means the site's timezone.
+							const timezone = currentTimezone || TIMEZONE;
 
 							newEventDateTime.all_day = !currentEventDateTime.all_day;
 
 							newEventDateTime.start_date = getMoment(
 								newEventDateTime.start_date,
 								false,
-								currentTimezone
+								timezone
 							);
 							newEventDateTime.end_date = getMoment(
 								newEventDateTime.end_date,
 								false,
-								currentTimezone
+								timezone
 							);
 
 							// If all day event, set time between 00:00 and 23:59.
@@ -333,11 +336,11 @@ const DateTimeGroupNew = ({
 
 							newEventDateTime.start_date = getTimestamp(
 								newEventDateTime.start_date,
-								currentTimezone
+								timezone
 							);
 							newEventDateTime.end_date = getTimestamp(
 								newEventDateTime.end_date,
-								currentTimezone
+								timezone
 							);
 
 							// Use dateManagerInstance to save the changes if available

@@ -71,7 +71,13 @@ function se_empty_cart_before_adding_tickets( $passed, $product_id, $quantity = 
 		// WooCommerce checks these after this filter, so check them before giving up the cart.
 		$ticket = wc_get_product( $variation_id ? $variation_id : $product_id );
 
-		if ( $ticket && $ticket->is_purchasable() && $ticket->is_in_stock() && $ticket->has_enough_stock( $quantity ) ) {
+		if (
+			$ticket &&
+			! $ticket->is_type( 'variable' ) && // No variation was chosen.
+			$ticket->is_purchasable() &&
+			$ticket->is_in_stock() &&
+			$ticket->has_enough_stock( $quantity )
+		) {
 			WC()->cart->empty_cart();
 		}
 	}

@@ -93,7 +93,7 @@ class EventFeedQueryTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A range includes the whole of its last day, and any event with a date inside it.
+	 * A range includes the whole of its first and last days, and any event with a date inside it.
 	 *
 	 * @dataProvider range_orders
 	 *
@@ -117,7 +117,7 @@ class EventFeedQueryTest extends WP_UnitTestCase {
 					'feedType'  => 'range',
 					'feedOrder' => $order,
 					'dateRange' => array(
-						'from' => '2026-06-01T00:00:00',
+						'from' => '2026-06-01T15:00:00',
 						'to'   => '2026-06-30T00:00:00',
 					),
 				)

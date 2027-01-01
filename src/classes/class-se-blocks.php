@@ -589,8 +589,8 @@ class SE_Blocks {
 				&& ! empty( $attributes['dateRange']['from'] )
 				&& ! empty( $attributes['dateRange']['to'] )
 			) {
-				// Both are dates in the site's timezone, and the last day counts in full.
-				$range_start = SE_Calendar::get_instance()->create_date_time( $attributes['dateRange']['from'] );
+				// Both are dates in the site's timezone, and both days count in full.
+				$range_start = SE_Calendar::get_instance()->create_date_time( $attributes['dateRange']['from'] )->setTime( 0, 0, 0 );
 				$range_end   = SE_Calendar::get_instance()->create_date_time( $attributes['dateRange']['to'] )->setTime( 23, 59, 59 );
 
 				$events_query_args['meta_query'] = array(
