@@ -88,6 +88,8 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 	let currentDates = cloneDeep(seedDates);
 	let originalTimezone = timezone || TIMEZONE;
 	let currentTimezone = timezone || TIMEZONE;
+	// As stored on the event: empty means "same as site".
+	let storedTimezone = timezone;
 	let isDirty = false;
 
 	// Meta sync helpers
@@ -120,6 +122,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		// If orginal timezone is not the same as current timezone, update current timezone
 		if (originalTimezone !== currentTimezone && '' !== currentTimezone) {
 			originalTimezone = currentTimezone;
+			storedTimezone = currentTimezone;
 		}
 
 		return getCurrentDates();
@@ -152,6 +155,9 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		const changedSince = currentTimezone !== submittedTimezone || !isEqual(currentDates, submitted);
 
 		originalDates = cloneDeep(savedDates);
+		if (submittedTimezone !== originalTimezone) {
+			storedTimezone = submittedTimezone;
+		}
 		originalTimezone = submittedTimezone;
 		isDirty = changedSince;
 
@@ -355,6 +361,26 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 	}
 
 	/**
+	 * Replaces the dates with others, as an unsaved change.
+	 *
+	 * @since 2.4.4
+	 *
+	 * @param {Array} dates Array of event date objects.
+	 * @return {Object} Updated date management service state.
+	 */
+	const replaceDates = (dates) => {
+		currentDates = sortBy(cloneDeep(dates).map((date) => {
+			// A date that no longer exists has to be created again.
+			const id = originalDates.find((item) => Number(item.id) === Number(date.id))?.id;
+
+			return { ...date, id, hash: createDateHash(date.start_date, date.end_date, id) };
+		}), 'start_date');
+		isDirty = true;
+
+		return getCurrentDates();
+	};
+
+	/**
 	 * Reverts dates and timezone to their original state.
 	 *
 	 * Restores both dates and timezone to their initial values,
@@ -372,7 +398,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		// Write only the key we own — see updateTimezone.
 		if (setMeta) {
 			setMeta({
-				se_event_timezone: originalTimezone
+				se_event_timezone: storedTimezone
 			});
 		}
 
@@ -386,6 +412,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		upsertDate,
 		removeDate,
 		addDate,
+		replaceDates,
 		revertDates,
 		refreshWithNewDates,
 		applySavedDates,

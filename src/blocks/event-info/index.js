@@ -105,9 +105,10 @@ export const getEventDatePosts = () => {
  * @param {Array}       dates               Array of event date objects to save.
  * @param {Object|null} dateManagerInstance Optional date manager instance to refresh after save.
  * @param {string}      [timezone]          The event's timezone, when it has changed.
+ * @param {boolean}     isAutosave          Whether this is part of an autosave.
  * @return {Promise<Object>} Promise that resolves to the API response object.
  */
-export const saveEventDates = (dates, dateManagerInstance = null, timezone = undefined) => {
+export const saveEventDates = (dates, dateManagerInstance = null, timezone = undefined, isAutosave = false) => {
 	// Get the current post id.
 	const postId = window?.wp?.data?.select('core/editor')?.getCurrentPostId();
 	if (!postId) {
@@ -121,7 +122,8 @@ export const saveEventDates = (dates, dateManagerInstance = null, timezone = und
 		data: {
 			dates: dates,
 			event_id: postId,
-			timezone
+			timezone,
+			is_autosave: isAutosave
 		}
 	}).then((response) => {
 		// Show notification message if available
@@ -146,6 +148,11 @@ export const saveEventDates = (dates, dateManagerInstance = null, timezone = und
 
 		return response;
 	}).catch((error) => {
+		// Someone else has taken over the event. The editor tells the user.
+		if ('post_locked' === error?.code) {
+			throw error;
+		}
+
 		console.error('Error saving event dates:', error);
 
 		// Show error notification
@@ -287,6 +294,23 @@ const isBlockOutOfDate = (dates) => {
 };
 
 /**
+ * Whether two sets of dates look the same on the event page.
+ *
+ * @since 2.4.4
+ *
+ * @param {Array} a First event date objects.
+ * @param {Array} b Second event date objects.
+ * @return {boolean} True if they do.
+ */
+const looksTheSame = (a, b) => {
+	const shown = (dates) => dates
+		.map((date) => [Number(date.start_date), Number(date.end_date), Boolean(date.all_day)].join())
+		.sort();
+
+	return isEqual(shown(a), shown(b));
+};
+
+/**
  * Makes sure the post is saved with the timezone its dates were worked out in.
  *
  * Undo can bring back an earlier timezone, but cannot move the dates with it.
@@ -353,9 +377,15 @@ const syncDatesBeforeSave = async (edits, options) => {
 		response = await saveEventDates(
 			submitted,
 			null,
-			timezone === manager.originalTimezone ? undefined : timezone
+			timezone === manager.originalTimezone ? undefined : timezone,
+			isAutosave
 		);
 	} catch (error) {
+		// WordPress keeps this autosave as a separate revision.
+		if ('post_locked' === error?.code) {
+			return edits;
+		}
+
 		// Any save the user asked for stops here, and the editor reports the error.
 		if (!isAutosave) {
 			throw error;
@@ -485,6 +515,9 @@ registerBlockType('simple-events/event-info', {
 		// Set when the dates could not be read at all, which is not the same as
 		// the event having none.
 		const [datesLoadFailed, setDatesLoadFailed] = useState(false);
+		// The event page shows the block's copy of the dates. Set when an earlier
+		// version saved that copy without saving the dates themselves.
+		const [eventPageDates, setEventPageDates] = useState(null);
 		// Add refresh counter to force re-renders when dateManager state changes
 		const [refreshCounter, setRefreshCounter] = useState(0);
 
@@ -504,6 +537,15 @@ registerBlockType('simple-events/event-info', {
 			}
 		}, [dateManagerReady, dateManagerState, meta?.se_event_location, meta?.se_event_venue, editMode, setAttributes]);
 
+		// Undo restores the block from before a date change, but not the date manager.
+		// Put the unsaved dates back, or the editor sees nothing to save.
+		useEffect(() => {
+			const { dates, isDirty } = dateManagerState?.getCurrentDates() || {};
+			if (isDirty && !isEqual(attributes.eventDates, dates)) {
+				writeDatesToContent(dates);
+			}
+		}, [attributes.eventDates]);
+
 		// Initialize date manager on component mount
 		useEffect(() => {
 			const initManager = async () => {
@@ -512,6 +554,11 @@ registerBlockType('simple-events/event-info', {
 					const manager = await initializeDateManager();
 					setDateManagerReady(true);
 					setDateManagerState(manager);
+
+					const copy = (attributes.eventDates || []).filter((date) => Number(date?.start_date));
+					if (copy.length && manager && !looksTheSame(copy, manager.getCurrentDates().dates)) {
+						setEventPageDates(copy);
+					}
 				} catch (error) {
 					// Mark ready anyway. Leaving it false re-triggers this effect
 					// forever, and we do not retry a failed read.
@@ -642,6 +689,36 @@ registerBlockType('simple-events/event-info', {
 				dateManagerState.revertDates();
 				onDatesChanged();
 			}
+		};
+
+		/**
+		 * Renders a notice when the event page shows other dates than the saved ones.
+		 *
+		 * @since 2.4.4
+		 *
+		 * @return {JSX.Element|null} The notice, or null if the dates match.
+		 */
+		const getEventPageDatesNotice = () => {
+			const { dates = [], isDirty } = dateManagerState?.getCurrentDates() || {};
+			if (!eventPageDates || isDirty || looksTheSame(attributes.eventDates || [], dates)) {
+				return null;
+			}
+
+			return (
+				<Notice
+					status="warning"
+					isDismissible={false}
+					actions={[{
+						label: __('Use the event page\'s dates', 'simple-events'),
+						onClick: () => {
+							dateManagerState.replaceDates(eventPageDates);
+							onDatesChanged();
+						},
+					}]}
+				>
+					{__('The event page shows different dates from the calendar and feeds. To use the event page\'s dates everywhere, select the button, check the dates and save.', 'simple-events')}
+				</Notice>
+			);
 		};
 
 		// Create enhanced dateManagerInstance that triggers re-renders
@@ -792,6 +869,7 @@ registerBlockType('simple-events/event-info', {
 				<div {...useBlockProps()}>
 					{getBlockControls()}
 					{unsupportedNotice}
+					{getEventPageDatesNotice()}
 					<UnsavedChangesWarning />
 					<Disabled>
 						<ServerSideRender
@@ -821,6 +899,7 @@ registerBlockType('simple-events/event-info', {
 					className={props.className}
 				>
 					{unsupportedNotice}
+					{getEventPageDatesNotice()}
 					<UnsavedChangesWarning />
 
 					{datesLoadFailed ? (
