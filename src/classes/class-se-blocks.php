@@ -346,6 +346,13 @@ class SE_Blocks {
 		$event_link       = get_post_meta( $post_ID, 'se_event_external_link', true );
 		$event_link_label = get_post_meta( $post_ID, 'se_event_external_link_label', true );
 
+		// Outside the event's own content, such as in a template, nothing else asks for the password.
+		if ( post_password_required( $post_ID ) ) {
+			$event_location = '';
+			$event_venue    = '';
+			$event_link     = '';
+		}
+
 		// Previewing?
 		if ( isset( $attributes['eventLocation'] ) ) {
 			$event_location = $attributes['eventLocation'];
@@ -898,10 +905,10 @@ class SE_Blocks {
 		if ( ! empty( $post_ID ) ) {
 			switch ( $attributes['metaName'] ) {
 				case 'location':
-					$output = wp_kses_post( (string) se_event_get_location( $post_ID ) );
+					$output = post_password_required( $post_ID ) ? '' : wp_kses_post( (string) se_event_get_location( $post_ID ) );
 					break;
 				case 'venue':
-					$output = wp_kses_post( (string) se_event_get_venue( $post_ID ) );
+					$output = post_password_required( $post_ID ) ? '' : wp_kses_post( (string) se_event_get_venue( $post_ID ) );
 					break;
 				case 'dates':
 					$output = $get_date_function( $post_ID, $event_date_id, false, false, null, $date_format, $time_format );
@@ -982,7 +989,7 @@ class SE_Blocks {
 			);
 		}
 
-		$has_meta    = get_post_meta( $post_ID, 'se_event_external_link', true );
+		$has_meta    = post_password_required( $post_ID ) ? '' : get_post_meta( $post_ID, 'se_event_external_link', true );
 		$event_link  = $has_meta ? $has_meta : get_the_permalink( $post_ID );
 		$link_text   = $has_meta ? __( 'Tickets', 'simple-events' ) : __( 'Details', 'simple-events' );
 		$cta         = apply_filters( 'se_event_loop_external_link_text', $link_text, $has_meta );

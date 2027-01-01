@@ -145,6 +145,10 @@ if ( ! function_exists( 'se_template_event_location' ) ) {
 	 * @return void
 	 */
 	function se_template_event_location() {
+		if ( post_password_required() ) {
+			return;
+		}
+
 		$event_location = apply_filters( 'se_archive_event_location', se_event_get_location( get_the_ID() ) );
 
 		if ( $event_location ) {

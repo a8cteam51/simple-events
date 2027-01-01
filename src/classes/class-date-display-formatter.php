@@ -659,7 +659,7 @@ class SE_Date_Display_Formatter {
 	 * @return DateTimeZone
 	 */
 	private function get_timezone_instance() {
-		return '' !== $this->event_timezone ? new DateTimeZone( $this->event_timezone ) : wp_timezone();
+		return se_get_timezone( $this->event_timezone );
 	}
 
 	/**

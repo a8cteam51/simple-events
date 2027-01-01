@@ -191,6 +191,14 @@ class SE_Event_Query_Utils {
 			$hide_from_calendar = get_post_meta( $event_date->ID, 'se_event_hide_from_calendar', true );
 			$hide_from_feed     = get_post_meta( $event_date->ID, 'se_event_hide_from_feed', true );
 
+			// Without a start there is no day to show it on. Without an end, use the start.
+			if ( ! is_numeric( $start_date ) ) {
+				continue;
+			}
+			if ( ! is_numeric( $end_date ) ) {
+				$end_date = $start_date;
+			}
+
 			// Add the event date to the compiled events.
 			$compiled_events[] = array(
 				'event_id'                 => absint( $event->ID ),
@@ -342,13 +350,11 @@ class SE_Event_Query_Utils {
 					// Get the start date from the event.
 					$start_date_ts = get_post_meta( $post->ID, 'se_event_date_start', true );
 
-					// Get the event timezone.
-					$timezone = get_post_meta( $parent->ID, 'se_event_timezone', true );
-					// use the timezone or default to the site timezone.
-					$timezone = $timezone ? $timezone : wp_timezone_string();
+					// Get the event timezone, or default to the site timezone.
+					$timezone = se_get_timezone( get_post_meta( $parent->ID, 'se_event_timezone', true ) );
 
 					// Get the date in this format 2025-07-01 13:14:09
-					$start_date     = wp_date( 'Y-m-d H:i:s', $start_date_ts, new \DateTimeZone( $timezone ) );
+					$start_date     = wp_date( 'Y-m-d H:i:s', $start_date_ts, $timezone );
 					$start_date_gmt = wp_date( 'Y-m-d H:i:s', $start_date_ts, new \DateTimeZone( 'UTC' ) );
 
 					// update the parent posts post date
