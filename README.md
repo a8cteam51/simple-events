@@ -245,6 +245,20 @@ Copy the `team51-focal-point` folder to your `mu-plugins` directory.
 
 ## Changelog
 
+### 2.4.3
+
+This version needs WordPress 6.7 or later. On an older version, changes to event dates cannot be saved.
+
+- **Security:** the event link label, location, venue and date list are now escaped in block output. A password-protected event shows only its title and dates in the calendar, the calendar export, the REST API, event blocks and the archive until the password is entered. When an event is scheduled, its dates stay hidden until it is published; events scheduled before this update are not changed. Unknown timezones, dates that are not timestamps and malformed calendar requests are handled safely. Sites should update.
+- **Saving dates:** changed dates are now saved by every way of saving an event, including Save draft, the keyboard shortcut, autosaves of your own draft and the Code editor, and after logging in again. Saving dates no longer changes the event's status, so private events stay private and contributors can submit events for review. An Event Information block inside another block no longer loses its dates.
+- **All-day events:** the All day checkbox uses the event's timezone, all-day events keep their days in the calendar and the calendar export, and multi-day ones expire after their last day.
+- **Editor:** times follow daylight saving after switching an event back to "Same as site", and the preview loads for events with many dates.
+- **Calendar export:** titles, excerpts and locations are exported as plain text, and a date without an end is exported on its start.
+- **Event feeds:** past feeds and date ranges list every event with a matching date, a range includes the whole of its first and last days, and a Query Loop for a category with no events lists none.
+- **Calendar block:** month navigation works when a page has more than one calendar, and the next arrow no longer returns to the month on screen.
+- **Tickets:** "Empty cart before adding tickets" only empties the cart when the ticket can be added. It now runs after every other check, so a plugin that limits the cart sees it before it is emptied.
+- **Updates:** the release zip now contains the plugin's folder, so updating on WordPress 7.2 no longer leaves the plugin inactive.
+
 ### 2.4.2
 
 - **Calendar block:** fixed month navigation re-binding its click listeners after a failed request, which doubled the number of requests sent by every further click and stopped day selection working on mobile until the page was reloaded. Each click now sends a single request, however many requests have failed.
