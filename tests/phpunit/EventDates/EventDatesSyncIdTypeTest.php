@@ -81,7 +81,6 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 		$request = new WP_REST_Request( 'POST', '/simple-events/event-dates/' . $event_id . '/sync' );
 		$request->set_param( 'event_id', $event_id );
 		$request->set_param( 'dates', $dates );
-		$request->set_param( 'nonce', wp_create_nonce( 'se_event_nonce' ) );
 
 		$sync = new SE_Event_Dates();
 
@@ -177,7 +176,6 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 		$request = new WP_REST_Request( 'POST', '/simple-events/event-dates/' . $event_id . '/sync' );
 		$request->set_param( 'event_id', $event_id );
 		$request->set_param( 'dates', $payload );
-		$request->set_param( 'nonce', wp_create_nonce( 'se_event_nonce' ) );
 
 		$sync = new SE_Event_Dates();
 		$sync->sync_event_dates( $request );
@@ -216,7 +214,6 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 				),
 			)
 		);
-		$request->set_param( 'nonce', wp_create_nonce( 'se_event_nonce' ) );
 
 		$sync = new SE_Event_Dates();
 		$sync->sync_event_dates( $request );
@@ -251,7 +248,6 @@ class EventDatesSyncIdTypeTest extends WP_UnitTestCase {
 				),
 			)
 		);
-		$request->set_param( 'nonce', wp_create_nonce( 'se_event_nonce' ) );
 
 		$sync = new SE_Event_Dates();
 		$sync->sync_event_dates( $request );

@@ -423,6 +423,7 @@ class SE_Event_Query_Utils {
 		} else {
 			// When treating each date as own event, still convert event date posts to parent events
 			// but don't filter for unique parents
+			add_filter( 'posts_where', array( __CLASS__, 'filter_event_dates_where' ), 10, 2 );
 			add_filter( 'the_posts', array( __CLASS__, 'modify_event_posts' ), 10, 2 );
 		}
 	}
@@ -435,13 +436,8 @@ class SE_Event_Query_Utils {
 	 * @return void
 	 */
 	public static function remove_event_query_filters( $context = 'archive' ) { // phpcs:ignore
-		// Remove filters based on context
-		if ( ! se_event_treat_each_date_as_own_event() ) {
-			remove_filter( 'posts_where', array( __CLASS__, 'filter_event_dates_where' ), 10 );
-			remove_filter( 'posts_orderby', array( __CLASS__, 'fix_sort_order' ), 10 );
-		}
-
-		// Always remove the posts filter
+		remove_filter( 'posts_where', array( __CLASS__, 'filter_event_dates_where' ), 10 );
+		remove_filter( 'posts_orderby', array( __CLASS__, 'fix_sort_order' ), 10 );
 		remove_filter( 'the_posts', array( __CLASS__, 'modify_event_posts' ), 10 );
 	}
 }

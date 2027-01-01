@@ -91,7 +91,6 @@ class EventDatesSyncAuthTest extends WP_UnitTestCase {
 	private function sync( $event_id, array $dates ) {
 		$request = new WP_REST_Request( 'POST', "/simple-events/event-dates/{$event_id}/sync" );
 		$request->set_param( 'dates', $dates );
-		$request->set_param( 'nonce', wp_create_nonce( 'se_event_nonce' ) );
 
 		return rest_do_request( $request );
 	}

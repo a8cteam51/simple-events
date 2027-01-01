@@ -48,7 +48,6 @@ class EventDatesSyncTimezoneTest extends WP_UnitTestCase {
 			array_merge(
 				array(
 					'event_id' => $this->event_id,
-					'nonce'    => wp_create_nonce( 'se_event_nonce' ),
 					'dates'    => array(
 						array(
 							'start_date'         => '1907575200',

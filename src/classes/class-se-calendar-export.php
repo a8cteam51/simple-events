@@ -62,6 +62,8 @@ class SE_Calendar_Export {
 	 * @return string
 	 */
 	private static function plain_text( string $html ): string {
+		$html = preg_replace( '#\s*<br\s*/?>\s*#i', "\n", $html );
+
 		return html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 	}
 
@@ -159,7 +161,7 @@ class SE_Calendar_Export {
 					// Get the event location from the post meta.
 					$location = get_post_meta( $event_id, 'se_event_location', true );
 					if ( ! empty( $location ) && ! post_password_required( $event_id ) ) {
-						$location_object = new Location( $location );
+						$location_object = new Location( self::plain_text( $location ) );
 						$location_object = apply_filters( 'se_calendar_export_event_location', $location_object, $event_id, $event_date );
 						$event->setLocation( $location_object );
 					}

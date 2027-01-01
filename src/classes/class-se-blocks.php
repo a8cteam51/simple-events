@@ -122,7 +122,6 @@ class SE_Blocks {
 		// Pass through new event data information.
 		$block_settings['eventVersion']      = SE_Event_Post_Type::$current_event_version;
 		$block_settings['eventDatePostType'] = SE_Event_Post_Type::$event_date_post_type;
-		$block_settings['syncDatesNonce']    = wp_create_nonce( 'se_event_nonce' );
 
 		wp_localize_script(
 			'wp-blocks',
@@ -697,7 +696,7 @@ class SE_Blocks {
 	 */
 	public static function get_year_divider( $post_id, $current_loop_year ): array {
 		$event_year = get_post_meta( $post_id, 'se_event_date_start', true );
-		$post_year  = gmdate( 'Y', $event_year );
+		$post_year  = is_numeric( $event_year ) ? gmdate( 'Y', (int) $event_year ) : $current_loop_year;
 		$output     = '';
 
 		if ( $current_loop_year !== $post_year ) {
@@ -762,7 +761,7 @@ class SE_Blocks {
 				 */
 				$start_date = apply_filters( 'se_countdown_start_date', $start_date, $event_id );
 
-				$time_until_start = $start_date * 1000;
+				$time_until_start = (int) $start_date * 1000;
 				?>
 				<div
 					class="<?php echo esc_attr( $container_class ); ?>"
@@ -869,6 +868,23 @@ class SE_Blocks {
 	}
 
 	/**
+	 * Whether a block may show the details of the event that it names.
+	 *
+	 * The event of the page or loop that the block is in was already checked.
+	 *
+	 * @param integer  $event_id The event.
+	 * @param WP_Block $block    Block instance.
+	 *
+	 * @return boolean
+	 */
+	private static function can_show_event( $event_id, $block ): bool {
+		return ! $event_id
+			|| absint( $block->context['postId'] ?? 0 ) === absint( $event_id )
+			|| 'publish' === get_post_status( $event_id )
+			|| current_user_can( 'read_post', $event_id );
+	}
+
+	/**
 	 * Renders the loop event info block.
 	 *
 	 * @param array    $attributes Block attributes.
@@ -879,9 +895,13 @@ class SE_Blocks {
 	 */
 	public static function loop_event_info_render( $attributes, $content, $block ): string {
 		global $post;
-		$output        = '';
-		$prefix        = '';
-		$post_ID       = ( isset( $attributes['thePostId'] ) && $attributes['thePostId'] > 0 ) ? $attributes['thePostId'] : $block->context['postId'];
+		$output  = '';
+		$prefix  = '';
+		$post_ID = ( isset( $attributes['thePostId'] ) && $attributes['thePostId'] > 0 ) ? $attributes['thePostId'] : $block->context['postId'];
+		if ( ! self::can_show_event( $post_ID, $block ) ) {
+			return '';
+		}
+
 		$event_date_id = $post instanceof \WP_Post && property_exists( $post, 'event_date_id' ) && is_numeric( $post->event_date_id ) && se_event_treat_each_date_as_own_event()
 			? absint( $post->event_date_id )
 			: null;
@@ -985,6 +1005,9 @@ class SE_Blocks {
 	 */
 	public static function loop_event_external_link_render( $attributes, $content, $block ): string {
 		$post_ID = ( isset( $attributes['thePostId'] ) && $attributes['thePostId'] > 0 ) ? $attributes['thePostId'] : $block->context['postId'];
+		if ( ! self::can_show_event( $post_ID, $block ) ) {
+			return '';
+		}
 
 		if ( ! $post_ID ) {
 			return sprintf(

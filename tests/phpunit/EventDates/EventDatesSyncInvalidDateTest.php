@@ -43,7 +43,6 @@ class EventDatesSyncInvalidDateTest extends WP_UnitTestCase {
 	 */
 	private function sync( int $event_id, array $dates ): WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', '/simple-events/event-dates/' . $event_id . '/sync' );
-		$request->set_param( 'nonce', wp_create_nonce( 'se_event_nonce' ) );
 		$request->set_param( 'dates', $dates );
 
 		return rest_do_request( $request );
@@ -81,6 +80,8 @@ class EventDatesSyncInvalidDateTest extends WP_UnitTestCase {
 			'start is a list' => array( array( 'start_date' => array( '1781524800' ) ) ),
 			'end is text'    => array( array( 'end_date' => 'next month' ) ),
 			'end is a list'  => array( array( 'end_date' => array( '1781528400' ) ) ),
+			'end is an empty list' => array( array( 'end_date' => array() ) ),
+			'start is true'  => array( array( 'start_date' => true ) ),
 			'not a date'     => array( 'text' ),
 		);
 	}

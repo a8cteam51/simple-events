@@ -161,19 +161,7 @@ class SE_Event_Dates {
 	public function sync_event_dates( WP_REST_Request $request ): WP_REST_Response {
 		$event_id = $request->get_param( 'event_id' );
 		$dates    = $request->get_param( 'dates' );
-		$nonce    = $request->get_param( 'nonce' );
 		$timezone = $request->get_param( 'timezone' );
-
-		// Check if the nonce is valid.
-		if ( ! wp_verify_nonce( $nonce, 'se_event_nonce' ) ) {
-			return new WP_REST_Response(
-				array(
-					'code'    => 'invalid_nonce',
-					'message' => __( 'Invalid nonce provided.', 'simple-events' ),
-				),
-				403
-			);
-		}
 
 		// Check we have a valid event.
 		$event = get_post( $event_id );
@@ -187,7 +175,7 @@ class SE_Event_Dates {
 			);
 		}
 
-		// The nonce is CSRF protection, not authorisation: check this user may edit this event.
+		// The REST API has checked its own nonce. Check that this user may edit this event.
 		if ( ! current_user_can( 'edit_post', $event_id ) ) {
 			return new WP_REST_Response(
 				array(
@@ -209,12 +197,16 @@ class SE_Event_Dates {
 			);
 		}
 
+		$is_timestamp = static function ( $value ): bool {
+			return is_numeric( $value ) && false !== filter_var( $value, FILTER_VALIDATE_INT );
+		};
+
 		// Check every date before saving any of them. An older event may have a date without an end.
 		foreach ( $dates as $date ) {
 			if (
 				! is_array( $date )
-				|| false === filter_var( $date['start_date'] ?? '', FILTER_VALIDATE_INT )
-				|| ( ! empty( $date['end_date'] ) && false === filter_var( $date['end_date'], FILTER_VALIDATE_INT ) )
+				|| ! $is_timestamp( $date['start_date'] ?? '' )
+				|| ( ! in_array( $date['end_date'] ?? '', array( '', false ), true ) && ! $is_timestamp( $date['end_date'] ) )
 			) {
 				return new WP_REST_Response(
 					array(

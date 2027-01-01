@@ -163,4 +163,20 @@ class CalendarInvalidInputTest extends WP_UnitTestCase {
 	public function test_malformed_request_is_handled( string $body, int $status ) {
 		$this->assertSame( $status, $this->post_calendar( $body )->get_status() );
 	}
+
+	/**
+	 * The calendar's settings survive the trip through its HTML attribute.
+	 *
+	 * @return void
+	 */
+	public function test_settings_attribute_keeps_entities_and_quotes() {
+		$class = 'say &quot;hi&quot; a&amp;b "c" <d>';
+		$html  = do_blocks( '<!-- wp:simple-events/calendar ' . serialize_block_attributes( array( 'className' => $class ) ) . ' /-->' );
+
+		$document = new DOMDocument();
+		$document->loadHTML( $html, LIBXML_NOERROR );
+		$settings = ( new DOMXPath( $document ) )->evaluate( 'string(//@data-attributes)' );
+
+		$this->assertSame( $class, json_decode( $settings, true )['className'] );
+	}
 }
