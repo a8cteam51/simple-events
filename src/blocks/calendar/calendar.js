@@ -254,7 +254,9 @@ export default class Calendar {
 			method: 'POST',
 			data: {
 				date,
-				attributes,
+				attributes: calendarItem.dataset.attributes
+					? JSON.parse( calendarItem.dataset.attributes )
+					: attributes,
 			},
 		} ).then( ( result ) => {
 			if ( result.html ) {

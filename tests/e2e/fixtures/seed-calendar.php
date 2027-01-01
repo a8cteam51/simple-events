@@ -5,7 +5,8 @@
  * Run via: wp eval-file tests/e2e/fixtures/seed-calendar.php <0-6>
  *
  * Sets the WordPress `start_of_week` option to the value passed as the first
- * positional argument (default 1 = Monday), then seeds a single published
+ * positional argument (default 1 = Monday; pass `two` after it for a page with
+ * two calendars), then seeds a single published
  * se-event with a child se-event-date dated *today* so the current month has
  * an event and the calendar renders that month's grid (rather than the
  * "No Events Scheduled" state or jumping to another month). Creates a page
@@ -70,12 +71,17 @@ se_event_create_event_date(
 	)
 );
 
+$calendars = '<!-- wp:simple-events/calendar /-->';
+if ( isset( $args[1] ) && 'two' === $args[1] ) {
+	$calendars .= '<!-- wp:simple-events/calendar {"arrowPosition":"bottom"} /-->';
+}
+
 $page_id = wp_insert_post(
 	array(
 		'post_type'    => 'page',
 		'post_status'  => 'publish',
 		'post_title'   => $prefix . ' PAGE',
-		'post_content' => '<!-- wp:simple-events/calendar /-->',
+		'post_content' => $calendars,
 	)
 );
 
