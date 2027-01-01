@@ -105,9 +105,10 @@ export const getEventDatePosts = () => {
  * @param {Array}       dates               Array of event date objects to save.
  * @param {Object|null} dateManagerInstance Optional date manager instance to refresh after save.
  * @param {string}      [timezone]          The event's timezone, when it has changed.
+ * @param {boolean}     isAutosave          Whether this is part of an autosave.
  * @return {Promise<Object>} Promise that resolves to the API response object.
  */
-export const saveEventDates = (dates, dateManagerInstance = null, timezone = undefined) => {
+export const saveEventDates = (dates, dateManagerInstance = null, timezone = undefined, isAutosave = false) => {
 	// Get the current post id.
 	const postId = window?.wp?.data?.select('core/editor')?.getCurrentPostId();
 	if (!postId) {
@@ -121,7 +122,8 @@ export const saveEventDates = (dates, dateManagerInstance = null, timezone = und
 		data: {
 			dates: dates,
 			event_id: postId,
-			timezone
+			timezone,
+			is_autosave: isAutosave
 		}
 	}).then((response) => {
 		// Show notification message if available
@@ -146,6 +148,11 @@ export const saveEventDates = (dates, dateManagerInstance = null, timezone = und
 
 		return response;
 	}).catch((error) => {
+		// Someone else has taken over the event. The editor tells the user.
+		if ('post_locked' === error?.code) {
+			throw error;
+		}
+
 		console.error('Error saving event dates:', error);
 
 		// Show error notification
@@ -223,6 +230,10 @@ const autosaveUpdatesPost = () => {
 // Initialize date manager instance outside the component
 let dateManagerInstance = null;
 let dateManagerPostId = null;
+// The block's copy of the dates, which the event page shows, if it did not match the
+// saved dates when the editor opened. Earlier versions could save one without the
+// other. Kept until the user chooses which to use.
+let eventPageDates = null;
 let gettingDates = false;
 
 /**
@@ -287,6 +298,23 @@ const isBlockOutOfDate = (dates) => {
 };
 
 /**
+ * Whether two sets of dates look the same on the event page.
+ *
+ * @since 2.4.4
+ *
+ * @param {Array} a First event date objects.
+ * @param {Array} b Second event date objects.
+ * @return {boolean} True if they do.
+ */
+const looksTheSame = (a, b) => {
+	const shown = (dates) => dates
+		.map((date) => [Number(date.start_date), Number(date.end_date), Boolean(date.all_day)].join())
+		.sort();
+
+	return isEqual(shown(a), shown(b));
+};
+
+/**
  * Makes sure the post is saved with the timezone its dates were worked out in.
  *
  * Undo can bring back an earlier timezone, but cannot move the dates with it.
@@ -338,7 +366,7 @@ const syncDatesBeforeSave = async (edits, options) => {
 	}
 
 	if (!isDirty) {
-		return !isAutosave && isBlockOutOfDate(dates)
+		return !isAutosave && !eventPageDates && isBlockOutOfDate(dates)
 			? { ...edits, content: writeDatesToContent(dates) }
 			: edits;
 	}
@@ -353,9 +381,15 @@ const syncDatesBeforeSave = async (edits, options) => {
 		response = await saveEventDates(
 			submitted,
 			null,
-			timezone === manager.originalTimezone ? undefined : timezone
+			timezone === manager.originalTimezone ? undefined : timezone,
+			isAutosave
 		);
 	} catch (error) {
+		// WordPress keeps this autosave as a separate revision.
+		if ('post_locked' === error?.code) {
+			return edits;
+		}
+
 		// Any save the user asked for stops here, and the editor reports the error.
 		if (!isAutosave) {
 			throw error;
@@ -363,7 +397,7 @@ const syncDatesBeforeSave = async (edits, options) => {
 
 		// An autosave still has to back up the text. Send it with the last saved
 		// dates, then put the unsaved ones back so the post stays unsaved.
-		const content = writeDatesToContent(manager.originalDates);
+		const content = writeDatesToContent(eventPageDates || manager.originalDates);
 		writeDatesToContent(manager.getCurrentDates().dates);
 		return { ...edits, content };
 	}
@@ -373,6 +407,7 @@ const syncDatesBeforeSave = async (edits, options) => {
 	}
 
 	manager.applySavedDates(submitted, timezone, response.dates);
+	eventPageDates = null;
 
 	const current = manager.getCurrentDates();
 	if (current.isDirty) {
@@ -432,6 +467,13 @@ const initializeDateManager = async () => {
 
 		dateManagerInstance = dateManager(eventDatePosts, currentTimezone, metaSync);
 		dateManagerPostId = currentPostId;
+
+		const block = window.wp.data.select('core/block-editor').getBlockAttributes(getEventInfoClientId());
+		const copy = (block?.eventDates || []).filter((date) => Number(date?.start_date));
+		if (copy.length && !looksTheSame(copy, dateManagerInstance.getCurrentDates().dates)) {
+			eventPageDates = copy;
+		}
+
 		return dateManagerInstance;
 	} catch (error) {
 		// Already logged with detail by getEventDatePosts.
@@ -504,6 +546,15 @@ registerBlockType('simple-events/event-info', {
 			}
 		}, [dateManagerReady, dateManagerState, meta?.se_event_location, meta?.se_event_venue, editMode, setAttributes]);
 
+		// Undo restores the block from before a date change, but not the date manager.
+		// Put the unsaved dates back, or the editor sees nothing to save.
+		useEffect(() => {
+			const { dates, isDirty } = dateManagerState?.getCurrentDates() || {};
+			if (isDirty && !isEqual(attributes.eventDates, dates)) {
+				writeDatesToContent(dates);
+			}
+		}, [attributes.eventDates, dateManagerState]);
+
 		// Initialize date manager on component mount
 		useEffect(() => {
 			const initManager = async () => {
@@ -537,11 +588,11 @@ registerBlockType('simple-events/event-info', {
 		const onDone = () => {
 			setAttributes({ editMode: false });
 
-			// Update the date attriutes from dateManagerState
-			if (dateManagerState?.getCurrentDates()?.dates) {
-				setAttributes({
-					eventDates: dateManagerState.getCurrentDates().dates,
-				});
+			// Update the date attributes from dateManagerState, unless the user still has to
+			// choose between them and the event page's dates.
+			const { dates, isDirty } = dateManagerState?.getCurrentDates() || {};
+			if (dates && (isDirty || !eventPageDates)) {
+				setAttributes({ eventDates: dates });
 			}
 		};
 
@@ -609,7 +660,9 @@ registerBlockType('simple-events/event-info', {
 		 * @since 2.4.3
 		 */
 		const onDatesChanged = () => {
-			writeDatesToContent(dateManagerState.getCurrentDates().dates);
+			const { dates, isDirty } = dateManagerState.getCurrentDates();
+			// Reverting brings back the event page's own dates, if it had others.
+			writeDatesToContent(isDirty ? dates : eventPageDates || dates);
 			setRefreshCounter(prev => prev + 1);
 		};
 
@@ -642,6 +695,54 @@ registerBlockType('simple-events/event-info', {
 				dateManagerState.revertDates();
 				onDatesChanged();
 			}
+		};
+
+		// Changing either set of dates would overwrite the other, so the user has to choose first.
+		const isChoicePending = Boolean(
+			eventPageDates && attributes.eventDates?.length &&
+			dateManagerState && !dateManagerState.getCurrentDates().isDirty
+		);
+
+		/**
+		 * Renders a notice when the event page shows other dates than the saved ones.
+		 *
+		 * @since 2.4.4
+		 *
+		 * @return {JSX.Element|null} The notice, or null if the dates match.
+		 */
+		const getEventPageDatesNotice = () => {
+			if (!isChoicePending) {
+				return null;
+			}
+
+			const { dates } = dateManagerState.getCurrentDates();
+
+			const actions = [{
+				label: __('Use the event page\'s dates', 'simple-events'),
+				onClick: () => {
+					dateManagerState.replaceDates(eventPageDates);
+					onDatesChanged();
+				},
+			}];
+			if (dates.length) {
+				actions.push({
+					label: __('Use the calendar\'s dates', 'simple-events'),
+					onClick: () => {
+						eventPageDates = null;
+						onDatesChanged();
+					},
+				});
+			}
+
+			return (
+				<Notice
+					status="warning"
+					isDismissible={false}
+					actions={actions}
+				>
+					{__('The event page shows different dates from the calendar and feeds. Select the dates to use everywhere, then check them and save.', 'simple-events')}
+				</Notice>
+			);
 		};
 
 		// Create enhanced dateManagerInstance that triggers re-renders
@@ -781,7 +882,7 @@ registerBlockType('simple-events/event-info', {
 			const attributes = {
 				eventVenue: meta?.se_event_venue,
 				eventLocation: meta?.se_event_location,
-				eventDates: dateManagerState?.getCurrentDates()?.dates,
+				eventDates: isChoicePending ? eventPageDates : dateManagerState?.getCurrentDates()?.dates,
 				eventTimezone: dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone,
 				externalLink: meta?.se_event_external_link,
 				externalLinkLabel: meta?.se_event_external_link_label,
@@ -792,6 +893,7 @@ registerBlockType('simple-events/event-info', {
 				<div {...useBlockProps()}>
 					{getBlockControls()}
 					{unsupportedNotice}
+					{getEventPageDatesNotice()}
 					<UnsavedChangesWarning />
 					<Disabled>
 						<ServerSideRender
@@ -821,6 +923,7 @@ registerBlockType('simple-events/event-info', {
 					className={props.className}
 				>
 					{unsupportedNotice}
+					{getEventPageDatesNotice()}
 					<UnsavedChangesWarning />
 
 					{datesLoadFailed ? (
@@ -841,7 +944,7 @@ registerBlockType('simple-events/event-info', {
 							</span>
 						</div>
 					) : (
-						<Fragment>
+						<Disabled isDisabled={isChoicePending} style={isChoicePending ? { opacity: 0.6 } : undefined}>
 							{/* Called, not rendered as a component: it is redefined on every render, which would close an open date picker. */}
 							{EventDateTime({
 								dates: dateManagerState?.getCurrentDates()?.dates,
@@ -870,7 +973,7 @@ registerBlockType('simple-events/event-info', {
 									style={{ flex: 1 }}
 								/>
 							</div>
-						</Fragment>
+						</Disabled>
 					)}
 					<TextControl
 						className="se-location-label"
@@ -949,22 +1052,24 @@ registerBlockType('simple-events/event-info', {
 								({__('Change', 'simple-events')})
 							</a>
 						</PanelRow>
-						<ComboboxControl
-							className="se-timezone-label"
-							label={__('Time Zone', 'simple-events')}
-							help={__(
-								"Events default to the site's time zone as configured in the WordPress settings. If this event is happening in a different region, manually set the time zone here.",
-								'simple-events'
-							)}
-							value={dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone ?? TIMEZONE}
-							options={TIMEZONES}
-							onChange={(value) => {
-								if (enhancedDateManagerInstance?.updateTimezone) {
-									enhancedDateManagerInstance.updateTimezone(value);
-									setRefreshCounter(prev => prev + 1);
-								}
-							}}
-						/>
+						<Disabled isDisabled={isChoicePending} style={isChoicePending ? { opacity: 0.6 } : undefined}>
+							<ComboboxControl
+								className="se-timezone-label"
+								label={__('Time Zone', 'simple-events')}
+								help={__(
+									"Events default to the site's time zone as configured in the WordPress settings. If this event is happening in a different region, manually set the time zone here.",
+									'simple-events'
+								)}
+								value={dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone ?? TIMEZONE}
+								options={TIMEZONES}
+								onChange={(value) => {
+									if (enhancedDateManagerInstance?.updateTimezone) {
+										enhancedDateManagerInstance.updateTimezone(value);
+										setRefreshCounter(prev => prev + 1);
+									}
+								}}
+							/>
+						</Disabled>
 						<ToggleControl
 							label={__(
 								'Display Time Zone in Front-end',

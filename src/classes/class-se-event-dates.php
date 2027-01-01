@@ -186,6 +186,20 @@ class SE_Event_Dates {
 			);
 		}
 
+		// WordPress does not autosave to a post that someone else has taken over.
+		if ( $request->get_param( 'is_autosave' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/post.php';
+			if ( wp_check_post_lock( $event_id ) ) {
+				return new WP_REST_Response(
+					array(
+						'code'    => 'post_locked',
+						'message' => __( 'Someone else is editing this event.', 'simple-events' ),
+					),
+					409
+				);
+			}
+		}
+
 		// Optional: sent when it changed along with the dates. An empty string means the site's timezone.
 		if ( null !== $timezone && '' !== $timezone && ! in_array( $timezone, timezone_identifiers_list( DateTimeZone::ALL_WITH_BC ), true ) ) {
 			return new WP_REST_Response(
