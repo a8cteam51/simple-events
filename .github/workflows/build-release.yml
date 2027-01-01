@@ -21,15 +21,21 @@ jobs:
           npm run build
           npm run build:variations
 
+      # WordPress names the plugin's folder after the one in the zip. Without it,
+      # an update ends up in a folder with a random name, with the plugin inactive.
       - name: Zip Folder
+        env:
+          NAME: ${{ github.event.repository.name }}
         run: |
-          zip -r ${{ github.event.repository.name }}.zip . \
-            -x ".git/*" ".github/*" "node_modules/*" ".gitignore" ".editorconfig" ".phpcs.xml" \
-               "composer.json" "composer.lock" "package.json" "package-lock.json" \
-               "CLAUDE.md" "AGENTS.md" ".agents/*" ".cursor/*" ".claude/*" ".deployignore" \
-               "tests/*" "phpunit.xml.dist" ".phpunit.result.cache" \
-               ".wp-env.json" ".wp-env.override.json" \
-               "playwright-report/*" "test-results/*" "seed-test-events.php"
+          cd ..
+          zip -r "$NAME.zip" "$NAME" \
+            -x "$NAME/.git/*" "$NAME/.github/*" "$NAME/node_modules/*" "$NAME/.gitignore" "$NAME/.editorconfig" "$NAME/.phpcs.xml" \
+               "$NAME/composer.json" "$NAME/composer.lock" "$NAME/package.json" "$NAME/package-lock.json" \
+               "$NAME/CLAUDE.md" "$NAME/AGENTS.md" "$NAME/.agents/*" "$NAME/.cursor/*" "$NAME/.claude/*" "$NAME/.deployignore" \
+               "$NAME/tests/*" "$NAME/phpunit.xml.dist" "$NAME/.phpunit.result.cache" \
+               "$NAME/.wp-env.json" "$NAME/.wp-env.override.json" \
+               "$NAME/playwright-report/*" "$NAME/test-results/*" "$NAME/seed-test-events.php"
+          mv "$NAME.zip" "$NAME/"
 
       - name: Release
         uses: softprops/action-gh-release@v1
