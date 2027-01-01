@@ -85,7 +85,7 @@ if ( ! function_exists( 'se_template_event_thumbnail' ) ) {
 	 * @return void
 	 */
 	function se_template_event_thumbnail() {
-		if ( ! has_post_thumbnail() ) {
+		if ( post_password_required() || ! has_post_thumbnail() ) {
 			return;
 		}
 		?>
@@ -165,6 +165,10 @@ if ( ! function_exists( 'se_template_event_price' ) ) {
 	 * @return void
 	 */
 	function se_template_event_price() {
+		if ( post_password_required() ) {
+			return;
+		}
+
 		$output = '';
 
 		// Get ticket products.
@@ -205,6 +209,10 @@ if ( ! function_exists( 'se_template_event_ticket_stock' ) ) {
 	 * @return void
 	 */
 	function se_template_event_ticket_stock() {
+		if ( post_password_required() ) {
+			return;
+		}
+
 		$stock_total = se_event_get_tickets_stock( get_the_ID() );
 
 		if ( ! empty( $stock_total ) ) {

@@ -253,6 +253,9 @@ class PasswordProtectedEventTest extends WP_UnitTestCase {
 			ob_start();
 			se_template_event_location();
 			$archive = ob_get_clean();
+			ob_start();
+			se_template_event_thumbnail();
+			$image = ob_get_clean();
 
 			return array(
 				'location' => $this->render( array( 'SE_Blocks', 'loop_event_info_render' ), array( 'metaName' => 'location' ) ),
@@ -260,6 +263,7 @@ class PasswordProtectedEventTest extends WP_UnitTestCase {
 				'link'     => $this->render( array( 'SE_Blocks', 'loop_event_external_link_render' ), array() ),
 				'info'     => $this->render( array( 'SE_Blocks', 'event_info_render' ), array( 'showOnFrontEnd' => true ) ),
 				'archive'  => $archive,
+				'image'    => str_replace( '<img', 'hidden image', $image ),
 			);
 		};
 
@@ -271,5 +275,32 @@ class PasswordProtectedEventTest extends WP_UnitTestCase {
 		foreach ( $outputs() as $name => $html ) {
 			$this->assertStringContainsStringIgnoringCase( 'hidden', $html, $name );
 		}
+	}
+
+	/**
+	 * Ticket prices and stock come from the protected content, so they are not looked up.
+	 *
+	 * @return void
+	 */
+	public function test_archive_does_not_look_up_tickets_without_the_password() {
+		wp_update_post(
+			array(
+				'ID'           => $this->event_id,
+				'post_content' => '<!-- wp:simple-events/event-tickets {"selected":[123]} /-->',
+			)
+		);
+		$this->go_to( get_permalink( $this->event_id ) );
+		the_post();
+
+		// Looking them up calls WooCommerce functions, which do not exist here.
+		ob_start();
+		try {
+			se_template_event_price();
+			se_template_event_ticket_stock();
+		} finally {
+			$output = ob_get_clean();
+		}
+
+		$this->assertSame( '', $output );
 	}
 }
