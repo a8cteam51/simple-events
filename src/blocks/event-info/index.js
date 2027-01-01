@@ -230,6 +230,10 @@ const autosaveUpdatesPost = () => {
 // Initialize date manager instance outside the component
 let dateManagerInstance = null;
 let dateManagerPostId = null;
+// The block's copy of the dates, which the event page shows, if it did not match the
+// saved dates when the editor opened. Earlier versions could save one without the
+// other. Kept until the user chooses which to use.
+let eventPageDates = null;
 let gettingDates = false;
 
 /**
@@ -362,7 +366,7 @@ const syncDatesBeforeSave = async (edits, options) => {
 	}
 
 	if (!isDirty) {
-		return !isAutosave && isBlockOutOfDate(dates)
+		return !isAutosave && !eventPageDates && isBlockOutOfDate(dates)
 			? { ...edits, content: writeDatesToContent(dates) }
 			: edits;
 	}
@@ -393,7 +397,7 @@ const syncDatesBeforeSave = async (edits, options) => {
 
 		// An autosave still has to back up the text. Send it with the last saved
 		// dates, then put the unsaved ones back so the post stays unsaved.
-		const content = writeDatesToContent(manager.originalDates);
+		const content = writeDatesToContent(eventPageDates || manager.originalDates);
 		writeDatesToContent(manager.getCurrentDates().dates);
 		return { ...edits, content };
 	}
@@ -403,6 +407,7 @@ const syncDatesBeforeSave = async (edits, options) => {
 	}
 
 	manager.applySavedDates(submitted, timezone, response.dates);
+	eventPageDates = null;
 
 	const current = manager.getCurrentDates();
 	if (current.isDirty) {
@@ -462,6 +467,13 @@ const initializeDateManager = async () => {
 
 		dateManagerInstance = dateManager(eventDatePosts, currentTimezone, metaSync);
 		dateManagerPostId = currentPostId;
+
+		const block = window.wp.data.select('core/block-editor').getBlockAttributes(getEventInfoClientId());
+		const copy = (block?.eventDates || []).filter((date) => Number(date?.start_date));
+		if (copy.length && !looksTheSame(copy, dateManagerInstance.getCurrentDates().dates)) {
+			eventPageDates = copy;
+		}
+
 		return dateManagerInstance;
 	} catch (error) {
 		// Already logged with detail by getEventDatePosts.
@@ -515,9 +527,6 @@ registerBlockType('simple-events/event-info', {
 		// Set when the dates could not be read at all, which is not the same as
 		// the event having none.
 		const [datesLoadFailed, setDatesLoadFailed] = useState(false);
-		// The event page shows the block's copy of the dates. Set when an earlier
-		// version saved that copy without saving the dates themselves.
-		const [eventPageDates, setEventPageDates] = useState(null);
 		// Add refresh counter to force re-renders when dateManager state changes
 		const [refreshCounter, setRefreshCounter] = useState(0);
 
@@ -544,7 +553,7 @@ registerBlockType('simple-events/event-info', {
 			if (isDirty && !isEqual(attributes.eventDates, dates)) {
 				writeDatesToContent(dates);
 			}
-		}, [attributes.eventDates]);
+		}, [attributes.eventDates, dateManagerState]);
 
 		// Initialize date manager on component mount
 		useEffect(() => {
@@ -554,11 +563,6 @@ registerBlockType('simple-events/event-info', {
 					const manager = await initializeDateManager();
 					setDateManagerReady(true);
 					setDateManagerState(manager);
-
-					const copy = (attributes.eventDates || []).filter((date) => Number(date?.start_date));
-					if (copy.length && manager && !looksTheSame(copy, manager.getCurrentDates().dates)) {
-						setEventPageDates(copy);
-					}
 				} catch (error) {
 					// Mark ready anyway. Leaving it false re-triggers this effect
 					// forever, and we do not retry a failed read.
@@ -584,11 +588,11 @@ registerBlockType('simple-events/event-info', {
 		const onDone = () => {
 			setAttributes({ editMode: false });
 
-			// Update the date attriutes from dateManagerState
-			if (dateManagerState?.getCurrentDates()?.dates) {
-				setAttributes({
-					eventDates: dateManagerState.getCurrentDates().dates,
-				});
+			// Update the date attributes from dateManagerState, unless the user still has to
+			// choose between them and the event page's dates.
+			const { dates, isDirty } = dateManagerState?.getCurrentDates() || {};
+			if (dates && (isDirty || !eventPageDates)) {
+				setAttributes({ eventDates: dates });
 			}
 		};
 
@@ -656,7 +660,9 @@ registerBlockType('simple-events/event-info', {
 		 * @since 2.4.3
 		 */
 		const onDatesChanged = () => {
-			writeDatesToContent(dateManagerState.getCurrentDates().dates);
+			const { dates, isDirty } = dateManagerState.getCurrentDates();
+			// Reverting brings back the event page's own dates, if it had others.
+			writeDatesToContent(isDirty ? dates : eventPageDates || dates);
 			setRefreshCounter(prev => prev + 1);
 		};
 
@@ -700,23 +706,34 @@ registerBlockType('simple-events/event-info', {
 		 */
 		const getEventPageDatesNotice = () => {
 			const { dates = [], isDirty } = dateManagerState?.getCurrentDates() || {};
-			if (!eventPageDates || isDirty || looksTheSame(attributes.eventDates || [], dates)) {
+			if (!eventPageDates || isDirty || !attributes.eventDates?.length) {
 				return null;
+			}
+
+			const actions = [{
+				label: __('Use the event page\'s dates', 'simple-events'),
+				onClick: () => {
+					dateManagerState.replaceDates(eventPageDates);
+					onDatesChanged();
+				},
+			}];
+			if (dates.length) {
+				actions.push({
+					label: __('Use the calendar\'s dates', 'simple-events'),
+					onClick: () => {
+						eventPageDates = null;
+						onDatesChanged();
+					},
+				});
 			}
 
 			return (
 				<Notice
 					status="warning"
 					isDismissible={false}
-					actions={[{
-						label: __('Use the event page\'s dates', 'simple-events'),
-						onClick: () => {
-							dateManagerState.replaceDates(eventPageDates);
-							onDatesChanged();
-						},
-					}]}
+					actions={actions}
 				>
-					{__('The event page shows different dates from the calendar and feeds. To use the event page\'s dates everywhere, select the button, check the dates and save.', 'simple-events')}
+					{__('The event page shows different dates from the calendar and feeds. Select the dates to use everywhere, then check them and save.', 'simple-events')}
 				</Notice>
 			);
 		};

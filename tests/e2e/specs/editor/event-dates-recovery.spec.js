@@ -14,16 +14,19 @@ const {
  */
 
 /**
- * Create a draft event with one saved date and open it again.
+ * Create a draft event with saved dates and open it again.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string}                          title
+ * @param {number}                          count How many dates.
  * @return {Promise<number>} The event's ID.
  */
-async function openSavedEvent( page, title ) {
+async function openSavedEvent( page, title, count = 1 ) {
 	await openNewEvent( page );
 	await setTitle( page, title );
-	await clickAddDate( page );
+	for ( let i = 0; i < count; i++ ) {
+		await clickAddDate( page );
+	}
 	await page.locator( '.editor-post-save-draft' ).click();
 	await waitForSaveQuiet( page, 1500 );
 
@@ -124,32 +127,127 @@ test( 'Revert Changes keeps "Same as site"', async ( { page } ) => {
 	}
 } );
 
-test( 'dates that only the event page has can be saved', async ( { page } ) => {
-	const postId = await openSavedEvent( page, 'E2E Event Page Dates' );
-	const notice = canvas( page ).getByText(
-		'The event page shows different dates'
-	);
-	await expect( notice ).toHaveCount( 0 );
+test( 'undo in the Code editor does not stop a changed date from being saved', async ( {
+	page,
+} ) => {
+	const postId = await openSavedEvent( page, 'E2E Undo In Code Editor' );
+	await editDates( page );
+	await setTitle( page, 'E2E Undo In Code Editor, Changed' );
+	await clickAddDate( page );
+	const switchTo = ( mode ) =>
+		page.evaluate(
+			( value ) =>
+				window.wp.data.dispatch( 'core/editor' ).switchEditorMode( value ),
+			mode
+		);
 
-	// As an earlier version left it: the dates are gone, and the content still has them.
-	await page.evaluate(
-		( id ) =>
-			window.wp.apiFetch( {
-				path: `/simple-events/event-dates/${ id }/sync`,
-				method: 'POST',
-				data: { dates: [] },
-			} ),
-		postId
-	);
-	await page.reload();
-	await expect( notice ).toBeVisible();
+	await switchTo( 'text' );
+	await page.evaluate( async () => {
+		const { select, dispatch } = window.wp.data;
+		while ( select( 'core/editor' ).hasEditorUndo() ) {
+			await dispatch( 'core/editor' ).undo();
+		}
+	} );
+	await switchTo( 'visual' );
 
-	await canvas( page )
-		.getByRole( 'button', { name: "Use the event page's dates" } )
-		.click();
-	await expect( notice ).toHaveCount( 0 );
-	expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 0 );
-
+	await expect.poll( () => pageDates( page ) ).toBe( 2 );
 	await save( page );
-	expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 1 );
+	expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 2 );
+} );
+
+/**
+ * How many dates the event page would show: the block's own copy.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+function pageDates( page ) {
+	return page.evaluate( () => {
+		const { getBlocksByName, getBlockAttributes } =
+			window.wp.data.select( 'core/block-editor' );
+		const [ id ] = getBlocksByName( 'simple-events/event-info' );
+		return getBlockAttributes( id )?.eventDates?.length;
+	} );
+}
+
+test.describe( 'The event page has other dates than the calendar', () => {
+	const notice = ( page ) =>
+		canvas( page ).getByText( 'The event page shows different dates' );
+	const button = ( page, name ) =>
+		canvas( page ).getByRole( 'button', { name, exact: true } );
+
+	/**
+	 * Open an event as an earlier version left it: the content has two dates,
+	 * and fewer are saved.
+	 *
+	 * @param {import('@playwright/test').Page} page
+	 * @param {string}                          title
+	 * @param {number}                          saved How many dates are saved.
+	 */
+	async function openMismatch( page, title, saved ) {
+		const postId = await openSavedEvent( page, title, 2 );
+		await expect( notice( page ) ).toHaveCount( 0 );
+
+		const { dates } = await fetchChildDates( page, postId );
+		await page.evaluate(
+			( [ id, kept ] ) =>
+				window.wp.apiFetch( {
+					path: `/simple-events/event-dates/${ id }/sync`,
+					method: 'POST',
+					data: { dates: kept },
+				} ),
+			[ postId, dates.slice( 0, saved ) ]
+		);
+		await page.reload();
+		await expect( notice( page ) ).toBeVisible();
+		return postId;
+	}
+
+	test( 'dates that only the event page has can be saved', async ( {
+		page,
+	} ) => {
+		const postId = await openMismatch( page, 'E2E Event Page Dates', 0 );
+		await expect( button( page, "Use the calendar's dates" ) ).toHaveCount( 0 );
+
+		await button( page, "Use the event page's dates" ).click();
+		await expect( notice( page ) ).toHaveCount( 0 );
+		expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 0 );
+
+		await save( page );
+		expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 2 );
+	} );
+
+	test( 'Done and Revert Changes keep the choice open', async ( { page } ) => {
+		await openMismatch( page, 'E2E Event Page Dates Kept', 0 );
+
+		await canvas( page ).getByRole( 'button', { name: 'Done' } ).click();
+		await expect( notice( page ) ).toBeVisible();
+		expect( await pageDates( page ) ).toBe( 2 );
+
+		await button( page, "Use the event page's dates" ).click();
+		await expect( notice( page ) ).toHaveCount( 0 );
+		await canvas( page ).locator( '.se-revert-changes-button' ).click();
+		await expect( notice( page ) ).toBeVisible();
+		expect( await pageDates( page ) ).toBe( 2 );
+	} );
+
+	test( 'saving something else leaves both, and the calendar can be chosen', async ( {
+		page,
+	} ) => {
+		const postId = await openMismatch( page, 'E2E Calendar Dates', 1 );
+
+		await setTitle( page, 'E2E Calendar Dates, Changed' );
+		await save( page );
+		await page.reload();
+		await expect( notice( page ) ).toBeVisible();
+		expect( await pageDates( page ) ).toBe( 2 );
+		expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 1 );
+
+		await button( page, "Use the calendar's dates" ).click();
+		await expect( notice( page ) ).toHaveCount( 0 );
+		await save( page );
+		await page.reload();
+		await expect.poll( () => pageDates( page ) ).toBe( 1 );
+		await expect( notice( page ) ).toHaveCount( 0 );
+		expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 1 );
+	} );
 } );
