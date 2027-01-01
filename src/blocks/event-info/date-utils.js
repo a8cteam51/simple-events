@@ -32,6 +32,8 @@ if ('' === TIMEZONE) {
 
 export const TIMEZONES = moment.tz
 	.names()
+	// Registered by WordPress for its own use, and not a timezone.
+	.filter((tz) => 'WP' !== tz)
 	.map((tz) => ({ label: tz, value: tz }));
 
 // Add an option to use the site settings

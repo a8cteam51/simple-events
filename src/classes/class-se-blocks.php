@@ -122,7 +122,6 @@ class SE_Blocks {
 		// Pass through new event data information.
 		$block_settings['eventVersion']      = SE_Event_Post_Type::$current_event_version;
 		$block_settings['eventDatePostType'] = SE_Event_Post_Type::$event_date_post_type;
-		$block_settings['syncDatesNonce']    = wp_create_nonce( 'se_event_nonce' );
 
 		wp_localize_script(
 			'wp-blocks',

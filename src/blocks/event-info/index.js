@@ -25,6 +25,7 @@ import {
 	TextControl,
 	Toolbar,
 	Disabled,
+	Notice,
 	CheckboxControl,
 	ComboboxControl,
 	PanelBody,
@@ -38,7 +39,7 @@ import {
 	useBlockProps,
 } from '@wordpress/block-editor';
 import { useEntityProp } from '@wordpress/core-data';
-import { addFilter } from '@wordpress/hooks';
+import { addFilter, applyFiltersAsync } from '@wordpress/hooks';
 
 // Import date utilities
 import {
@@ -120,8 +121,7 @@ export const saveEventDates = (dates, dateManagerInstance = null, timezone = und
 		data: {
 			dates: dates,
 			event_id: postId,
-			timezone,
-			nonce: seSettings.syncDatesNonce
+			timezone
 		}
 	}).then((response) => {
 		// Show notification message if available
@@ -387,6 +387,13 @@ const syncDatesBeforeSave = async (edits, options) => {
 
 // Registered here rather than in the block, which is not loaded in the Code editor.
 addFilter('editor.preSavePost', 'simple-events/sync-event-dates', syncDatesBeforeSave);
+
+// That filter is new in WordPress 6.7. An automatic update can install the plugin on an older version.
+const unsupportedNotice = applyFiltersAsync ? null : (
+	<Notice status="error" isDismissible={false}>
+		{__('Changes to event dates cannot be saved on this version of WordPress. Update to WordPress 6.7 or later.', 'simple-events')}
+	</Notice>
+);
 
 /**
  * Initializes the date manager with resolved event date posts.
@@ -784,10 +791,12 @@ registerBlockType('simple-events/event-info', {
 			return (
 				<div {...useBlockProps()}>
 					{getBlockControls()}
+					{unsupportedNotice}
 					<UnsavedChangesWarning />
 					<Disabled>
 						<ServerSideRender
 							block="simple-events/event-info"
+							httpMethod="POST"
 							additionalQueryArgs={{
 								context: 'edit'
 							}}
@@ -811,6 +820,7 @@ registerBlockType('simple-events/event-info', {
 					isColumnLayout
 					className={props.className}
 				>
+					{unsupportedNotice}
 					<UnsavedChangesWarning />
 
 					{datesLoadFailed ? (

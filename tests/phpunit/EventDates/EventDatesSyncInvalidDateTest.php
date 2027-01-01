@@ -43,7 +43,6 @@ class EventDatesSyncInvalidDateTest extends WP_UnitTestCase {
 	 */
 	private function sync( int $event_id, array $dates ): WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', '/simple-events/event-dates/' . $event_id . '/sync' );
-		$request->set_param( 'nonce', wp_create_nonce( 'se_event_nonce' ) );
 		$request->set_param( 'dates', $dates );
 
 		return rest_do_request( $request );
