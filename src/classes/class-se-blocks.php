@@ -384,7 +384,7 @@ class SE_Blocks {
 			if ( ! empty( $event_link ) ) {
 				$cta = apply_filters( 'se_event_external_link_text', $event_link_label, $event_link );
 
-				$output .= '<p><a class="wp-block-se-event-link" href="' . esc_url( $event_link ) . '" target="_blank" rel="nofollow">' . $cta . '</a></p>';
+				$output .= '<p><a class="wp-block-se-event-link" href="' . esc_url( $event_link ) . '" target="_blank" rel="nofollow">' . esc_html( $cta ) . '</a></p>';
 			}
 
 			$output .= '</div>';
@@ -898,10 +898,10 @@ class SE_Blocks {
 		if ( ! empty( $post_ID ) ) {
 			switch ( $attributes['metaName'] ) {
 				case 'location':
-					$output = se_event_get_location( $post_ID );
+					$output = wp_kses_post( (string) se_event_get_location( $post_ID ) );
 					break;
 				case 'venue':
-					$output = se_event_get_venue( $post_ID );
+					$output = wp_kses_post( (string) se_event_get_venue( $post_ID ) );
 					break;
 				case 'dates':
 					$output = $get_date_function( $post_ID, $event_date_id, false, false, null, $date_format, $time_format );

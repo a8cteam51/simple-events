@@ -403,10 +403,11 @@ class SE_Event_Post_Type {
 			'post',
 			'se_event_external_link',
 			array(
-				'show_in_rest'   => true,
-				'single'         => true,
-				'type'           => 'string',
-				'object_subtype' => self::$post_type,
+				'show_in_rest'      => true,
+				'single'            => true,
+				'type'              => 'string',
+				'object_subtype'    => self::$post_type,
+				'sanitize_callback' => 'sanitize_url',
 			)
 		);
 
@@ -414,11 +415,12 @@ class SE_Event_Post_Type {
 			'post',
 			'se_event_external_link_label',
 			array(
-				'show_in_rest'   => true,
-				'single'         => true,
-				'type'           => 'string',
-				'object_subtype' => self::$post_type,
-				'default'        => esc_html__( 'Tickets', 'simple-events' ),
+				'show_in_rest'      => true,
+				'single'            => true,
+				'type'              => 'string',
+				'object_subtype'    => self::$post_type,
+				'sanitize_callback' => 'sanitize_text_field',
+				'default'           => esc_html__( 'Tickets', 'simple-events' ),
 			)
 		);
 
