@@ -367,7 +367,7 @@ class SE_Date_Display_Formatter {
 		usort(
 			$event_dates,
 			function ( $a, $b ) {
-				return $a['start_date'] - $b['start_date'];
+				return (int) $a['start_date'] <=> (int) $b['start_date'];
 			}
 		);
 
@@ -460,7 +460,7 @@ class SE_Date_Display_Formatter {
 			}
 			$item_class       = array( 'se-event-date-list-item', $date['id'] === $this->event_date_id ? 'se-event-date-list-item__active' : '' );
 			$existing_output .= $this->use_html_in_date_output
-				? sprintf( '<li id="se-event-date-list-item-%s" class="%s">%s</li>', $date['id'], implode( ' ', $item_class ), $this->render_single_date( $date ) )
+				? sprintf( '<li id="se-event-date-list-item-%s" class="%s">%s</li>', esc_attr( $date['id'] ), implode( ' ', $item_class ), $this->render_single_date( $date ) )
 				: $this->render_single_date( $date ) . '</br>';
 		}
 
@@ -533,7 +533,7 @@ class SE_Date_Display_Formatter {
 				if ( $this->use_html_in_date_output ) {
 
 					// If the date is on the same day, we can just render the date.
-					$output .= '<li><div class="se-event-date-list-item__grouped" data-se_grouped_date_label="' . $time_label . '">';
+					$output .= '<li><div class="se-event-date-list-item__grouped" data-se_grouped_date_label="' . esc_attr( $time_label ) . '">';
 					// Add the date.
 					$output .= '<div class="se-event-date-list-item__grouped-date">';
 				}
@@ -616,7 +616,7 @@ class SE_Date_Display_Formatter {
 		usort(
 			$event_dates,
 			function ( $a, $b ) {
-				return $a['start_date'] - $b['start_date'];
+				return (int) $a['start_date'] <=> (int) $b['start_date'];
 			}
 		);
 
@@ -641,7 +641,7 @@ class SE_Date_Display_Formatter {
 			$item_class = array( 'se-event-date-list-item', $date['id'] === $this->event_date_id ? 'se-event-date-list-item__active' : '' );
 
 			$output .= $this->use_html_in_date_output
-				? sprintf( '<li id="se-event-date-list-item-%s" class="%s">%s</li>', $date['id'], implode( ' ', $item_class ), $this->render_single_date( $date ) )
+				? sprintf( '<li id="se-event-date-list-item-%s" class="%s">%s</li>', esc_attr( $date['id'] ), implode( ' ', $item_class ), $this->render_single_date( $date ) )
 				: $this->render_single_date( $date ) . '</br>';
 		}
 

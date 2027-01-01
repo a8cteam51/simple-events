@@ -19,7 +19,7 @@ $se_editor_screen = defined( 'REST_REQUEST' ) ? REST_REQUEST : false;
 
 ?>
 
-<div class="simple-events-calendar <?php echo esc_attr( se_alignment( $args['attributes'] ) ); ?>" data-attributes="<?php echo esc_attr( wp_json_encode( $args['attributes'] ) ); ?>">
+<div class="simple-events-calendar <?php echo esc_attr( se_alignment( $args['attributes'] ) ); ?>" data-attributes="<?php echo esc_attr( wp_json_encode( $args['attributes'], JSON_HEX_AMP | JSON_HEX_QUOT ) ); ?>">
 	<?php
 
 	// If it is an editor screen, add dynamic styles for real-time feedback in editor.

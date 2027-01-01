@@ -111,9 +111,12 @@ class AllDayEventTest extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function test_export_has_no_html_codes() {
-		$export = $this->export( $this->make_event( '2026-03-10', '2026-03-10', '', "Tom's <em>big</em> day & night" ) );
+		$event_id = $this->make_event( '2026-03-10', '2026-03-10', '', "Tom's <em>big</em> day & night" );
+		update_post_meta( $event_id, 'se_event_location', 'Main <em>Hall</em> &amp; garden' );
+		$export = $this->export( $event_id );
 
 		$this->assertStringContainsString( 'SUMMARY:Tom’s big day & night', $export );
+		$this->assertStringContainsString( 'LOCATION:Main Hall & garden', $export );
 		$this->assertStringContainsString( "DESCRIPTION:Bring the kids' coats & boots", $export );
 	}
 

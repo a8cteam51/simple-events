@@ -209,12 +209,16 @@ class SE_Event_Dates {
 			);
 		}
 
+		$is_timestamp = static function ( $value ): bool {
+			return is_numeric( $value ) && false !== filter_var( $value, FILTER_VALIDATE_INT );
+		};
+
 		// Check every date before saving any of them. An older event may have a date without an end.
 		foreach ( $dates as $date ) {
 			if (
 				! is_array( $date )
-				|| false === filter_var( $date['start_date'] ?? '', FILTER_VALIDATE_INT )
-				|| ( ! empty( $date['end_date'] ) && false === filter_var( $date['end_date'], FILTER_VALIDATE_INT ) )
+				|| ! $is_timestamp( $date['start_date'] ?? '' )
+				|| ( ! in_array( $date['end_date'] ?? '', array( '', false ), true ) && ! $is_timestamp( $date['end_date'] ) )
 			) {
 				return new WP_REST_Response(
 					array(
