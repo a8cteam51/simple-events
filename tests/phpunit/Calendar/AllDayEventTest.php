@@ -211,6 +211,12 @@ class AllDayEventTest extends WP_UnitTestCase {
 
 		wp_delete_post( get_posts( array( 'post_type' => 'se-event', 'order' => 'ASC', 'orderby' => 'ID' ) )[0]->ID, true );
 		$this->assertSame( '2026-03', $calendar->get_next_month_with_events( $month( '2026-01-01' ) )->format( 'Y-m' ) );
+
+		// The last day of February in Pago Pago starts in March in Auckland.
+		update_option( 'timezone_string', 'Pacific/Auckland' );
+		$this->make_event( '2027-02-28', '2027-02-28', 'Pacific/Pago_Pago' );
+		$this->make_event( '2027-04-10', '2027-04-10' );
+		$this->assertSame( '2027-04', $calendar->get_next_month_with_events( $month( '2027-02-01' ) )->format( 'Y-m' ) );
 	}
 
 	/**

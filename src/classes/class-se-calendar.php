@@ -366,19 +366,20 @@ class SE_Calendar {
 		 * Compile a shared set of query args.
 		 *
 		 * @var string $meta_key The meta key to use for the query.
-		 * @var DateTime $current_date The current date.
+		 * @var DateTime $next_date_time The end of the month on screen.
 		 *
 		 * @return array The query arguments.
 		 */
-		$query_args = function ( string $meta_key ) use ( $current_date ) {
-			$next_date_time = clone $current_date;
-			$next_date_time->modify( 'last day of this month' );
-			$next_date_time->settime( 23, 59, 59 );
+		$next_date_time = clone $current_date;
+		$next_date_time->modify( 'last day of this month' );
+		$next_date_time->settime( 23, 59, 59 );
 
+		$query_args = function ( string $meta_key ) use ( $next_date_time ) {
 			return array(
 				'post_type'      => SE_Event_Post_Type::$event_date_post_type,
 				'post_status'    => 'publish',
-				'posts_per_page' => 1,
+				// More than one, as in get_previous_month_with_events().
+				'posts_per_page' => 10,
 				'no_found_rows'  => true,
 				'meta_query'     => array(
 					'relation'    => 'AND',
@@ -411,9 +412,14 @@ class SE_Calendar {
 		try {
 			// At first try to get the next event with the start date.
 			$query = new WP_Query( $query_args( 'se_event_date_start' ) );
-			if ( $query->have_posts() ) {
-				$next_event = $query->posts[0];
-			} else {
+			foreach ( $query->posts as $date ) {
+				if ( $this->get_first_day( $date ) > $next_date_time ) {
+					$next_event = $date;
+					break;
+				}
+			}
+
+			if ( ! $next_event ) {
 				// If we don't have a next event with the start date, try with the end date.
 				$query = new WP_Query( $query_args( 'se_event_date_end' ) );
 				if ( $query->have_posts() ) {
