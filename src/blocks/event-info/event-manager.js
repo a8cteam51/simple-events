@@ -40,6 +40,19 @@ const createDateHash = (start, end, postId) => {
 }
 
 /**
+ * Whether two dates hold the same details, ignoring their IDs and hashes.
+ *
+ * @since 2.4.3
+ *
+ * @param {Object} a First date object.
+ * @param {Object} b Second date object.
+ * @return {boolean} True if the details match.
+ */
+export const isSameDate = (a, b) =>
+	['start_date', 'end_date'].every((key) => String(a[key]) === String(b[key])) &&
+	['all_day', 'hide_from_calendar', 'hide_from_feed'].every((key) => Boolean(a[key]) === Boolean(b[key]));
+
+/**
  * Creates a date manager instance for handling event dates.
  *
  * Provides a comprehensive date management system with change tracking,
@@ -110,6 +123,44 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		}
 
 		return getCurrentDates();
+	};
+
+	/**
+	 * Records that a set of dates has been saved.
+	 *
+	 * Anything changed while the save was running is kept and stays unsaved.
+	 *
+	 * @since 2.4.3
+	 *
+	 * @param {Array}  submitted         The dates as they were sent.
+	 * @param {string} submittedTimezone The timezone the dates were sent with.
+	 * @param {Array}  saved             The dates the server returned.
+	 * @return {void}
+	 */
+	const applySavedDates = (submitted, submittedTimezone, saved) => {
+		const unmatched = [...submitted];
+		const savedDates = sortBy(saved.map((date) => {
+			let index = unmatched.findIndex((item) => item.id && Number(item.id) === Number(date.id));
+			if (index === -1) {
+				index = unmatched.findIndex((item) => !item.id && isSameDate(item, date));
+			}
+			const [match] = index === -1 ? [] : unmatched.splice(index, 1);
+
+			return { ...date, hash: match?.hash || createDateHash(date.start_date, date.end_date, date.id) };
+		}), 'start_date');
+
+		const changedSince = currentTimezone !== submittedTimezone || !isEqual(currentDates, submitted);
+
+		originalDates = cloneDeep(savedDates);
+		originalTimezone = submittedTimezone;
+		isDirty = changedSince;
+
+		// A date created by this save needs its new ID, or the next save creates it again.
+		currentDates = changedSince
+			? currentDates.map((date) => date.id
+				? date
+				: { ...date, id: savedDates.find(({ hash }) => hash === date.hash)?.id })
+			: cloneDeep(savedDates);
 	};
 
 	/**
@@ -337,6 +388,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		addDate,
 		revertDates,
 		refreshWithNewDates,
+		applySavedDates,
 		// Expose internal state getters for external access
 		get originalDates() { return originalDates; },
 		get currentDates() { return currentDates; },

@@ -16,7 +16,7 @@ This document provides project-specific context for AI agents working on this co
 
 | Layer    | Technology |
 |----------|------------|
-| Platform | WordPress 6.5+ |
+| Platform | WordPress 6.7+ |
 | PHP      | 8.0+ |
 | Blocks   | Gutenberg (`@wordpress/scripts` v29) |
 | PHP deps | Composer (`eluceo/ical` for calendar export) |

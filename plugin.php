@@ -12,7 +12,7 @@
  * Plugin URI:              https://github.com/a8cteam51/simple-events
  * Update URI:              https://github.com/a8cteam51/simple-events
  * Description:             Event management frontend for WooCommerce Box Office.
- * Requires at least:       6.5
+ * Requires at least:       6.7
  * Tested up to:            6.9
  * Version:                 2.4.2
  * Requires PHP:            8.0

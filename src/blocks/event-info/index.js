@@ -13,7 +13,7 @@
 import './editor.scss';
 
 import moment from 'moment';
-import { clone, isEqual, sortBy, head, last, pull } from 'lodash';
+import { clone, cloneDeep, isEqual, sortBy, head, last, pull } from 'lodash';
 import { __ } from '@wordpress/i18n';
 import { registerBlockType } from '@wordpress/blocks';
 import { Fragment, useState, useEffect } from '@wordpress/element';
@@ -38,6 +38,7 @@ import {
 	useBlockProps,
 } from '@wordpress/block-editor';
 import { useEntityProp } from '@wordpress/core-data';
+import { addFilter } from '@wordpress/hooks';
 
 // Import date utilities
 import {
@@ -50,7 +51,7 @@ import {
 
 import apiFetch from '@wordpress/api-fetch';
 
-import { dateManager } from './event-manager';
+import { dateManager, isSameDate } from './event-manager';
 
 // Import the new DateTimeGroup component as DateTimeGroupNew
 import DateTimeGroupNew from './components/DateTimeGroup';
@@ -102,9 +103,10 @@ export const getEventDatePosts = () => {
  *
  * @param {Array}       dates               Array of event date objects to save.
  * @param {Object|null} dateManagerInstance Optional date manager instance to refresh after save.
+ * @param {string}      [timezone]          The event's timezone, when it has changed.
  * @return {Promise<Object>} Promise that resolves to the API response object.
  */
-export const saveEventDates = (dates, dateManagerInstance = null) => {
+export const saveEventDates = (dates, dateManagerInstance = null, timezone = undefined) => {
 	// Get the current post id.
 	const postId = window?.wp?.data?.select('core/editor')?.getCurrentPostId();
 	if (!postId) {
@@ -118,6 +120,7 @@ export const saveEventDates = (dates, dateManagerInstance = null) => {
 		data: {
 			dates: dates,
 			event_id: postId,
+			timezone,
 			nonce: seSettings.syncDatesNonce
 		}
 	}).then((response) => {
@@ -186,8 +189,8 @@ export const autoSaveEventDates = async (dates, dateManagerInstance = null) => {
 /**
  * Saves event dates as part of a user-initiated save.
  *
- * Thin wrapper around `saveEventDates`; the Save-click interceptor in `edit()`
- * handles the attribute write before `savePost`.
+ * Thin wrapper around `saveEventDates`; `syncDatesBeforeSave()` handles the
+ * attribute write.
  *
  * @since 2.0.0
  *
@@ -200,9 +203,190 @@ export const saveEventDatesOnPostSave = async (dates, dateManagerInstance = null
 };
 
 
+/**
+ * Whether an autosave would write to the post itself.
+ *
+ * WordPress autosaves a user's own draft straight into the post, and keeps any
+ * other autosave as a separate revision that must not change the live dates.
+ *
+ * @since 2.4.3
+ *
+ * @return {boolean} True if the next autosave updates the post.
+ */
+const autosaveUpdatesPost = () => {
+	const post = window.wp.data.select('core/editor').getCurrentPost();
+	const user = window.wp.data.select('core').getCurrentUser();
+
+	return ['auto-draft', 'draft'].includes(post.status) && post.author === user?.id;
+};
+
 // Initialize date manager instance outside the component
 let dateManagerInstance = null;
+let dateManagerPostId = null;
 let gettingDates = false;
+
+/**
+ * Finds the Event Information block, whether or not it is on screen.
+ *
+ * @since 2.4.3
+ *
+ * @return {string|undefined} The block's client ID.
+ */
+const getEventInfoClientId = () =>
+	window.wp.data.select('core/block-editor').getBlocksByName('simple-events/event-info')[0];
+
+/**
+ * Copies dates into the block and the post content.
+ *
+ * Kept out of the undo history, because undo cannot change the date manager.
+ *
+ * @since 2.4.3
+ *
+ * @param {Array} dates Array of event date objects.
+ * @return {string} The post content, including the dates.
+ */
+const writeDatesToContent = (dates) => {
+	const { select, dispatch } = window.wp.data;
+	const clientId = getEventInfoClientId();
+
+	if (clientId) {
+		dispatch('core/block-editor').__unstableMarkNextChangeAsNotPersistent();
+		dispatch('core/block-editor').updateBlockAttributes(clientId, { eventDates: cloneDeep(dates) });
+	}
+
+	// The editor compares this with the saved content to tell whether the post
+	// has unsaved changes. A change outside the undo history does not set it.
+	const content = select('core/editor').getEditedPostContent();
+	dispatch('core/editor').editPost({ content }, { undoIgnore: true });
+
+	return content;
+};
+
+/**
+ * Whether the block holds different dates from the saved ones.
+ *
+ * Undoing another change can bring back a copy from before the last save.
+ *
+ * @since 2.4.3
+ *
+ * @param {Array} dates The saved event date objects.
+ * @return {boolean} True if the block's copy is out of date.
+ */
+const isBlockOutOfDate = (dates) => {
+	const clientId = getEventInfoClientId();
+	const copy = clientId && window.wp.data.select('core/block-editor').getBlockAttributes(clientId)?.eventDates;
+
+	// No copy means the block reads the saved dates itself.
+	if (!copy || !dates.length) {
+		return false;
+	}
+
+	return copy.length !== dates.length || !copy.every((item) =>
+		dates.some((date) => Number(date.id) === Number(item.id) && isSameDate(date, item))
+	);
+};
+
+/**
+ * Makes sure the post is saved with the timezone its dates were worked out in.
+ *
+ * Undo can bring back an earlier timezone, but cannot move the dates with it.
+ *
+ * @since 2.4.3
+ *
+ * @param {Object} edits    The edits the editor is about to save.
+ * @param {string} timezone The date manager's timezone.
+ * @return {Object} The edits, with the timezone corrected if needed.
+ */
+const withMatchingTimezone = (edits, timezone) => {
+	const edited = edits.meta?.se_event_timezone;
+
+	// Both an empty value and the site's own name mean "same as site".
+	if (edited === undefined || (edited || TIMEZONE) === (timezone || TIMEZONE)) {
+		return edits;
+	}
+
+	const meta = { ...edits.meta, se_event_timezone: timezone };
+	window.wp.data.dispatch('core/editor').editPost({ meta }, { undoIgnore: true });
+
+	return { ...edits, meta };
+};
+
+/**
+ * Saves changed dates as part of every post save, whatever started it: the
+ * Publish panel, Save draft, a keyboard shortcut, a preview or the Code editor.
+ *
+ * It runs before the post is sent, because the saved dates go in its content.
+ *
+ * @since 2.4.3
+ *
+ * @param {Object} edits   The edits the editor is about to save.
+ * @param {Object} options The editor's save options.
+ * @return {Promise<Object>} The edits to save.
+ */
+const syncDatesBeforeSave = async (edits, options) => {
+	const manager = dateManagerInstance;
+	if (!manager || edits.id !== dateManagerPostId) {
+		return edits;
+	}
+
+	const isAutosave = Boolean(options?.isAutosave);
+	const { dates, timezone, isDirty } = manager.getCurrentDates();
+
+	// Autosaves do not save a draft's meta.
+	if (!isAutosave) {
+		edits = withMatchingTimezone(edits, timezone);
+	}
+
+	if (!isDirty) {
+		return !isAutosave && isBlockOutOfDate(dates)
+			? { ...edits, content: writeDatesToContent(dates) }
+			: edits;
+	}
+
+	if (isAutosave && !autosaveUpdatesPost()) {
+		return edits;
+	}
+
+	const submitted = cloneDeep(dates);
+	let response;
+	try {
+		response = await saveEventDates(
+			submitted,
+			null,
+			timezone === manager.originalTimezone ? undefined : timezone
+		);
+	} catch (error) {
+		// Any save the user asked for stops here, and the editor reports the error.
+		if (!isAutosave) {
+			throw error;
+		}
+
+		// An autosave still has to back up the text. Send it with the last saved
+		// dates, then put the unsaved ones back so the post stays unsaved.
+		const content = writeDatesToContent(manager.originalDates);
+		writeDatesToContent(manager.getCurrentDates().dates);
+		return { ...edits, content };
+	}
+
+	if (!response?.dates) {
+		return edits;
+	}
+
+	manager.applySavedDates(submitted, timezone, response.dates);
+
+	const current = manager.getCurrentDates();
+	if (current.isDirty) {
+		// Changed while saving: keep the change in the block for the next save.
+		writeDatesToContent(current.dates);
+		return edits;
+	}
+
+	// The content in `edits` was read before the dates were saved.
+	return { ...edits, content: writeDatesToContent(current.dates) };
+};
+
+// Registered here rather than in the block, which is not loaded in the Code editor.
+addFilter('editor.preSavePost', 'simple-events/sync-event-dates', syncDatesBeforeSave);
 
 /**
  * Initializes the date manager with resolved event date posts.
@@ -240,6 +424,7 @@ const initializeDateManager = async () => {
 		};
 
 		dateManagerInstance = dateManager(eventDatePosts, currentTimezone, metaSync);
+		dateManagerPostId = currentPostId;
 		return dateManagerInstance;
 	} catch (error) {
 		// Already logged with detail by getEventDatePosts.
@@ -295,72 +480,6 @@ registerBlockType('simple-events/event-info', {
 		const [datesLoadFailed, setDatesLoadFailed] = useState(false);
 		// Add refresh counter to force re-renders when dateManager state changes
 		const [refreshCounter, setRefreshCounter] = useState(0);
-
-		// Sync dates before the post PUT, not after — a post-save setAttributes races Gutenberg and pins isEditedPostDirty() true forever.
-		useEffect(() => {
-			if (!dateManagerState) {
-				return;
-			}
-
-			let inflightSync = null;
-
-			const runSyncThenSave = async (event) => {
-				if (!dateManagerState.getCurrentDates().isDirty) {
-					return;
-				}
-
-				event.preventDefault();
-				event.stopImmediatePropagation();
-
-				const isPanelConfirm = !!event.target.closest('.editor-post-publish-panel');
-
-				try {
-					if (!inflightSync) {
-						inflightSync = saveEventDates(
-							dateManagerState.getCurrentDates().dates,
-							dateManagerState
-						);
-					}
-					const savedDates = await inflightSync;
-					inflightSync = null;
-
-					if (savedDates && savedDates.dates) {
-						setAttributes({ eventDates: savedDates.dates });
-					}
-
-					// Panel confirm needs the status flip too; an Update click on a published post just needs savePost.
-					if (isPanelConfirm) {
-						window.wp.data.dispatch('core/editor').editPost({ status: 'publish' });
-					}
-					window.wp.data.dispatch('core/editor').savePost();
-				} catch (error) {
-					inflightSync = null;
-					console.error('Failed to sync event dates before save:', error);
-				}
-			};
-
-			const onClickCapture = (event) => {
-				const button = event.target.closest('.editor-post-publish-button');
-				if (!button) {
-					return;
-				}
-				// Skip the toolbar Publish click that only opens the panel; intercept the real save (panel confirm, or Update on a published post).
-				const status = window.wp.data
-					.select('core/editor')
-					.getCurrentPostAttribute('status');
-				const isPublished = ['publish', 'private', 'future'].includes(status);
-				const isInPanel = !!event.target.closest('.editor-post-publish-panel');
-				if (!isPublished && !isInPanel) {
-					return;
-				}
-				runSyncThenSave(event);
-			};
-
-			document.addEventListener('click', onClickCapture, true);
-			return () => {
-				document.removeEventListener('click', onClickCapture, true);
-			};
-		}, [dateManagerState, setAttributes]);
 
 		// Check if we should be in edit mode based on missing data
 		useEffect(() => {
@@ -474,6 +593,19 @@ registerBlockType('simple-events/event-info', {
 			</BlockControls>
 		);
 
+		/**
+		 * Re-renders the block after a date change and marks the post as unsaved.
+		 *
+		 * The dates live outside the editor's own state, so without the attribute
+		 * update the editor sees nothing to save.
+		 *
+		 * @since 2.4.3
+		 */
+		const onDatesChanged = () => {
+			writeDatesToContent(dateManagerState.getCurrentDates().dates);
+			setRefreshCounter(prev => prev + 1);
+		};
+
 		// Wrapper functions to trigger re-renders when dateManager state changes
 		/**
 		 * Handles adding a new date to the event.
@@ -486,7 +618,7 @@ registerBlockType('simple-events/event-info', {
 		const handleAddDate = () => {
 			if (dateManagerState?.addDate) {
 				dateManagerState.addDate();
-				setRefreshCounter(prev => prev + 1);
+				onDatesChanged();
 			}
 		};
 
@@ -501,7 +633,7 @@ registerBlockType('simple-events/event-info', {
 		const handleRevertDates = () => {
 			if (dateManagerState?.revertDates) {
 				dateManagerState.revertDates();
-				setRefreshCounter(prev => prev + 1);
+				onDatesChanged();
 			}
 		};
 
@@ -510,22 +642,22 @@ registerBlockType('simple-events/event-info', {
 			...dateManagerState,
 			upsertDate: (date) => {
 				const result = dateManagerState.upsertDate(date);
-				setRefreshCounter(prev => prev + 1);
+				onDatesChanged();
 				return result;
 			},
 			removeDate: (date) => {
 				const result = dateManagerState.removeDate(date);
-				setRefreshCounter(prev => prev + 1);
+				onDatesChanged();
 				return result;
 			},
 			addDate: () => {
 				const result = dateManagerState.addDate();
-				setRefreshCounter(prev => prev + 1);
+				onDatesChanged();
 				return result;
 			},
 			revertDates: () => {
 				const result = dateManagerState.revertDates();
-				setRefreshCounter(prev => prev + 1);
+				onDatesChanged();
 				return result;
 			},
 			refreshWithNewDates: (newDates) => {
@@ -536,7 +668,7 @@ registerBlockType('simple-events/event-info', {
 			},
 			updateTimezone: (newTimezone) => {
 				const result = dateManagerState.updateTimezone(newTimezone);
-				setRefreshCounter(prev => prev + 1);
+				onDatesChanged();
 				return result;
 			}
 		} : null;
@@ -700,10 +832,11 @@ registerBlockType('simple-events/event-info', {
 						</div>
 					) : (
 						<Fragment>
-							<EventDateTime
-								dates={dateManagerState?.getCurrentDates()?.dates}
-								refreshCounter={refreshCounter}
-							/>
+							{/* Called, not rendered as a component: it is redefined on every render, which would close an open date picker. */}
+							{EventDateTime({
+								dates: dateManagerState?.getCurrentDates()?.dates,
+								refreshCounter,
+							})}
 							{/* Button container with 50/50 layout */}
 							<div style={{
 								display: 'flex',
