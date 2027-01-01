@@ -51,27 +51,36 @@ add_action( 'woocommerce_thankyou', 'se_autocomplete_ticket_order' );
 /**
  * Empty cart before adding tickets.
  *
- * @param boolean $passed     The result of the validation.
- * @param integer $product_id The ID of the product.
+ * @param boolean $passed       The result of the validation.
+ * @param integer $product_id   The ID of the product.
+ * @param integer $quantity     The quantity being added.
+ * @param integer $variation_id The ID of the variation, if there is one.
  *
  * @return boolean
  */
-function se_empty_cart_before_adding_tickets( $passed, $product_id ) {
+function se_empty_cart_before_adding_tickets( $passed, $product_id, $quantity = 1, $variation_id = 0 ) {
 	$se_options = get_option( 'se_options' );
 	$empty_cart = isset( $se_options['empty_cart_before_adding_tickets'] ) ? $se_options['empty_cart_before_adding_tickets'] : false;
 
 	if (
+		$passed &&
 		$empty_cart &&
 		wc_box_office_is_product_ticket( $product_id ) &&
 		! WC()->cart->is_empty()
 	) {
-		WC()->cart->empty_cart();
+		// WooCommerce checks these after this filter, so check them before giving up the cart.
+		$ticket = wc_get_product( $variation_id ? $variation_id : $product_id );
+
+		if ( $ticket && $ticket->is_purchasable() && $ticket->is_in_stock() && $ticket->has_enough_stock( $quantity ) ) {
+			WC()->cart->empty_cart();
+		}
 	}
 
 	return $passed;
 }
 
-add_filter( 'woocommerce_add_to_cart_validation', 'se_empty_cart_before_adding_tickets', 10, 2 );
+// Last, so that every other check has had its say.
+add_filter( 'woocommerce_add_to_cart_validation', 'se_empty_cart_before_adding_tickets', PHP_INT_MAX, 4 );
 
 /**
  * Redirect to checkout if skip cart is enabled.
