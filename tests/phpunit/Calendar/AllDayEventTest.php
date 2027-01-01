@@ -228,6 +228,28 @@ class AllDayEventTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The arrows stop at each month that an event runs into.
+	 *
+	 * @return void
+	 */
+	public function test_arrows_do_not_skip_a_month_that_an_event_runs_into() {
+		$this->make_event( '2027-06-29', '2027-08-02' );
+		$this->make_event( '2027-07-10', '2027-07-10' );
+		$this->make_event( '2027-11-10', '2027-11-10' );
+
+		$calendar = SE_Calendar::get_instance();
+		$months   = array( '2027-06', '2027-07', '2027-08', '2027-11' );
+		foreach ( $months as $index => $month ) {
+			$date_time = new DateTime( $month . '-01', wp_timezone() );
+			$previous  = $calendar->get_previous_month_with_events( $date_time );
+			$next      = $calendar->get_next_month_with_events( $date_time );
+
+			$this->assertSame( $months[ $index - 1 ] ?? null, $previous ? $previous->format( 'Y-m' ) : null );
+			$this->assertSame( $months[ $index + 1 ] ?? null, $next ? $next->format( 'Y-m' ) : null );
+		}
+	}
+
+	/**
 	 * An event on the first or last cell of the grid shows, however far its timezone is from the site's.
 	 *
 	 * @return void
