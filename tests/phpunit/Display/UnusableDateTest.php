@@ -53,7 +53,13 @@ class UnusableDateTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( '2030', se_event_get_formatted_dates( $event_id ) );
 		$this->assertStringContainsString( '2030', se_event_get_future_dates( $event_id ) );
-		$this->assertIsArray( SE_Blocks::get_year_divider( $event_id, '2030' ) );
+		$this->assertSame(
+			array(
+				'output'       => '',
+				'current_year' => '2030',
+			),
+			SE_Blocks::get_year_divider( $event_id, '2030' )
+		);
 	}
 
 	/**

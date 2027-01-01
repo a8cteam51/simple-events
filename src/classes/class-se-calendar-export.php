@@ -62,6 +62,8 @@ class SE_Calendar_Export {
 	 * @return string
 	 */
 	private static function plain_text( string $html ): string {
+		$html = preg_replace( '#\s*<br\s*/?>\s*#i', "\n", $html );
+
 		return html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 	}
 

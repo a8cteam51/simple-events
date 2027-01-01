@@ -696,10 +696,10 @@ class SE_Blocks {
 	 */
 	public static function get_year_divider( $post_id, $current_loop_year ): array {
 		$event_year = get_post_meta( $post_id, 'se_event_date_start', true );
-		$post_year  = is_numeric( $event_year ) ? gmdate( 'Y', (int) $event_year ) : '';
+		$post_year  = is_numeric( $event_year ) ? gmdate( 'Y', (int) $event_year ) : $current_loop_year;
 		$output     = '';
 
-		if ( '' !== $post_year && $current_loop_year !== $post_year ) {
+		if ( $current_loop_year !== $post_year ) {
 			$output .= '<li class="se-event-year-divider">' . esc_html( $post_year ) . '</li>';
 		}
 
