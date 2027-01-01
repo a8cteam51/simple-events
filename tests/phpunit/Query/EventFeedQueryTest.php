@@ -206,6 +206,7 @@ class EventFeedQueryTest extends WP_UnitTestCase {
 	public function test_either_of_two_date_conditions_can_match() {
 		$this->make_event( 'Running now', array( '-1 hour' ) );
 		$this->make_event( 'Past', array( '-5 days' ) );
+		$this->make_event( 'Past and future', array( '-6 days', '+6 days' ) );
 
 		$now   = array(
 			'value'   => time(),
@@ -225,6 +226,6 @@ class EventFeedQueryTest extends WP_UnitTestCase {
 		$posts = ( new WP_Query( $query ) )->posts;
 		SE_Event_Query_Utils::remove_event_query_filters();
 
-		$this->assertSame( array( 'Running now' ), array_map( fn( $post ) => get_the_title( $post->post_parent ), $posts ) );
+		$this->assertEqualsCanonicalizing( array( 'Running now', 'Past and future' ), array_map( fn( $post ) => get_the_title( $post->post_parent ), $posts ) );
 	}
 }

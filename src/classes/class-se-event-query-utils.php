@@ -249,9 +249,10 @@ class SE_Event_Query_Utils {
 
 		// Apply the main query's date conditions to the subquery too, so it only
 		// picks from the dates the main query can return.
+		$conditions  = array();
 		$time_filter = '';
 		$meta_query  = $query->get( 'meta_query' );
-		if ( ! empty( $meta_query ) && is_array( $meta_query ) && 'OR' !== strtoupper( $meta_query['relation'] ?? 'AND' ) ) {
+		if ( ! empty( $meta_query ) && is_array( $meta_query ) ) {
 			foreach ( $meta_query as $meta_condition ) {
 				if (
 					! isset( $meta_condition['key'], $meta_condition['value'], $meta_condition['compare'] )
@@ -262,11 +263,16 @@ class SE_Event_Query_Utils {
 					continue;
 				}
 
-				$time_filter .= $wpdb->prepare(
-					" AND EXISTS ( SELECT 1 FROM {$wpdb->postmeta} pm3 WHERE pm3.post_id = p2.ID AND pm3.meta_key = %s AND pm3.meta_value {$meta_condition['compare']} %d )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The comparison is one of the four above.
+				$conditions[] = $wpdb->prepare(
+					"EXISTS ( SELECT 1 FROM {$wpdb->postmeta} pm3 WHERE pm3.post_id = p2.ID AND pm3.meta_key = %s AND pm3.meta_value {$meta_condition['compare']} %d )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The comparison is one of the four above.
 					$meta_condition['key'],
 					$meta_condition['value']
 				);
+			}
+
+			if ( $conditions ) {
+				$relation    = 'OR' === strtoupper( $meta_query['relation'] ?? 'AND' ) ? ' OR ' : ' AND ';
+				$time_filter = ' AND ( ' . implode( $relation, $conditions ) . ' )';
 			}
 		}
 
