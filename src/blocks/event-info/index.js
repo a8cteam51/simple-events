@@ -287,6 +287,31 @@ const isBlockOutOfDate = (dates) => {
 };
 
 /**
+ * Makes sure the post is saved with the timezone its dates were worked out in.
+ *
+ * Undo can bring back an earlier timezone, but cannot move the dates with it.
+ *
+ * @since 2.4.3
+ *
+ * @param {Object} edits    The edits the editor is about to save.
+ * @param {string} timezone The date manager's timezone.
+ * @return {Object} The edits, with the timezone corrected if needed.
+ */
+const withMatchingTimezone = (edits, timezone) => {
+	const edited = edits.meta?.se_event_timezone;
+
+	// Both an empty value and the site's own name mean "same as site".
+	if (edited === undefined || (edited || TIMEZONE) === (timezone || TIMEZONE)) {
+		return edits;
+	}
+
+	const meta = { ...edits.meta, se_event_timezone: timezone };
+	window.wp.data.dispatch('core/editor').editPost({ meta }, { undoIgnore: true });
+
+	return { ...edits, meta };
+};
+
+/**
  * Saves changed dates as part of every post save, whatever started it: the
  * Publish panel, Save draft, a keyboard shortcut, a preview or the Code editor.
  *
@@ -306,6 +331,11 @@ const syncDatesBeforeSave = async (edits, options) => {
 
 	const isAutosave = Boolean(options?.isAutosave);
 	const { dates, timezone, isDirty } = manager.getCurrentDates();
+
+	// Autosaves do not save a draft's meta.
+	if (!isAutosave) {
+		edits = withMatchingTimezone(edits, timezone);
+	}
 
 	if (!isDirty) {
 		return !isAutosave && isBlockOutOfDate(dates)

@@ -98,6 +98,28 @@ async function autosave( page ) {
 }
 
 /**
+ * Choose the event's timezone in the block's settings.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string}                          name
+ */
+async function chooseTimezone( page, name ) {
+	await page.evaluate( () => {
+		const [ id ] = window.wp.data
+			.select( 'core/block-editor' )
+			.getBlocksByName( 'simple-events/event-info' );
+		window.wp.data.dispatch( 'core/block-editor' ).selectBlock( id );
+		window.wp.data
+			.dispatch( 'core/edit-post' )
+			.openGeneralSidebar( 'edit-post/block' );
+	} );
+	const timezone = page.locator( '.se-timezone-label input' );
+	await timezone.click();
+	await timezone.pressSequentially( name );
+	await page.getByRole( 'option', { name, exact: true } ).click();
+}
+
+/**
  * Open the publish panel and return its confirm button.
  *
  * @param {import('@playwright/test').Page} page
@@ -316,21 +338,7 @@ test.describe( 'Event dates – every way of saving', () => {
 		await saveDraft( page );
 		const before = ( await readPost( page ) ).dates[ 0 ];
 
-		await page.evaluate( () => {
-			const [ id ] = window.wp.data
-				.select( 'core/block-editor' )
-				.getBlocksByName( 'simple-events/event-info' );
-			window.wp.data.dispatch( 'core/block-editor' ).selectBlock( id );
-			window.wp.data
-				.dispatch( 'core/edit-post' )
-				.openGeneralSidebar( 'edit-post/block' );
-		} );
-		const timezone = page.locator( '.se-timezone-label input' );
-		await timezone.click();
-		await timezone.pressSequentially( 'Asia/Tokyo' );
-		await page
-			.getByRole( 'option', { name: 'Asia/Tokyo', exact: true } )
-			.click();
+		await chooseTimezone( page, 'Asia/Tokyo' );
 		await autosave( page );
 
 		const after = await readPost( page );
@@ -445,6 +453,39 @@ test.describe( 'Event dates – every way of saving', () => {
 		expect( datesInContent( content.raw ) ).toEqual(
 			dates.map( ( { id } ) => id ).sort()
 		);
+	} );
+
+	test( 'undo after a save cannot bring back a timezone the dates no longer use', async ( {
+		page,
+	} ) => {
+		await openNewEvent( page );
+		await setTitle( page, 'E2E Undo Timezone' );
+		await clickAddDate( page );
+		await saveDraft( page );
+		await chooseTimezone( page, 'Asia/Tokyo' );
+		await saveDraft( page );
+		const before = await readPost( page );
+		expect( before.meta.se_event_timezone ).toBe( 'Asia/Tokyo' );
+
+		await page.evaluate( () =>
+			window.wp.data.dispatch( 'core/editor' ).undo()
+		);
+		// Guard against a false green: the undo must have touched the timezone.
+		expect(
+			await page.evaluate(
+				() =>
+					window.wp.data
+						.select( 'core/editor' )
+						.getEditedPostAttribute( 'meta' ).se_event_timezone
+			)
+		).not.toBe( 'Asia/Tokyo' );
+		await setTitle( page, 'E2E Undo Timezone – saved again' );
+		await saveDraft( page );
+
+		const after = await readPost( page );
+		expect( after.dates ).toEqual( before.dates );
+		expect( after.meta.se_event_timezone ).toBe( 'Asia/Tokyo' );
+		expect( ( await readEditorState( page ) ).isDirty ).toBe( false );
 	} );
 
 	test( 'saving from the Code editor saves the dates and the typed text', async ( {
