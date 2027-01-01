@@ -250,6 +250,25 @@ class AllDayEventTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The arrows lead to a month that shows the event, whatever its end and timezone.
+	 *
+	 * @return void
+	 */
+	public function test_arrows_follow_the_days_that_the_calendar_shows() {
+		update_option( 'timezone_string', 'Pacific/Auckland' );
+		$calendar = SE_Calendar::get_instance();
+		$month    = fn( string $day ) => new DateTime( $day, wp_timezone() );
+
+		// In Auckland, 28 February in Pago Pago starts in March.
+		$this->make_event( '2027-02-28', '2027-03-02', 'Pacific/Pago_Pago' );
+		$this->assertSame( '2027-03', $calendar->get_next_month_with_events( $month( '2027-02-01' ) )->format( 'Y-m' ) );
+
+		$event_id = $this->make_event( '2027-05-10', '2027-05-10' );
+		update_post_meta( se_event_get_event_dates( $event_id )[0]['id'], 'se_event_date_end', '0' );
+		$this->assertSame( '2027-05', $calendar->get_previous_month_with_events( $month( '2027-06-01' ) )->format( 'Y-m' ) );
+	}
+
+	/**
 	 * An event on the first or last cell of the grid shows, however far its timezone is from the site's.
 	 *
 	 * @return void

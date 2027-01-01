@@ -278,7 +278,8 @@ class SE_Calendar {
 					continue;
 				}
 
-				$last_day = $this->get_shown_day( $date, 'se_event_date_end' ) ?? $first_day;
+				// The calendar shows a date that ends before it starts on its first day.
+				$last_day = max( $first_day, $this->get_shown_day( $date, 'se_event_date_end' ) );
 				$month    = max( $month, min( $last_day, ( clone $month_start )->modify( '-1 day' ) ) );
 			}
 		}
@@ -404,6 +405,10 @@ class SE_Calendar {
 			$day = $this->get_shown_day( $date );
 			if ( $day > $month_end ) {
 				return $day;
+			}
+			// An all-day event in a timezone behind the site's can start on the month on screen and run on.
+			if ( $this->get_shown_day( $date, 'se_event_date_end' ) > $month_end ) {
+				return ( clone $month_end )->modify( '+1 day' )->setTime( 0, 0, 0 );
 			}
 		}
 
