@@ -209,6 +209,23 @@ class SE_Event_Dates {
 			);
 		}
 
+		// Check every date before saving any of them. An older event may have a date without an end.
+		foreach ( $dates as $date ) {
+			if (
+				! is_array( $date )
+				|| false === filter_var( $date['start_date'] ?? '', FILTER_VALIDATE_INT )
+				|| ( ! empty( $date['end_date'] ) && false === filter_var( $date['end_date'], FILTER_VALIDATE_INT ) )
+			) {
+				return new WP_REST_Response(
+					array(
+						'code'    => 'invalid_date',
+						'message' => __( 'Invalid event date provided.', 'simple-events' ),
+					),
+					400
+				);
+			}
+		}
+
 		// Get the existing dates. Cast, because a client may send its IDs as
 		// strings and a strict comparison would read every date as missing.
 		$existing_date_ids = array_map(
