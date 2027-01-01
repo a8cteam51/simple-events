@@ -217,6 +217,11 @@ class AllDayEventTest extends WP_UnitTestCase {
 		$this->make_event( '2027-02-28', '2027-02-28', 'Pacific/Pago_Pago' );
 		$this->make_event( '2027-04-10', '2027-04-10' );
 		$this->assertSame( '2027-04', $calendar->get_next_month_with_events( $month( '2027-02-01' ) )->format( 'Y-m' ) );
+
+		// The last event runs on into May, and no further.
+		$this->make_event( '2027-04-29', '2027-05-01' );
+		$this->assertSame( '2027-05', $calendar->get_next_month_with_events( $month( '2027-04-01' ) )->format( 'Y-m' ) );
+		$this->assertNull( $calendar->get_next_month_with_events( $month( '2027-05-01' ) ) );
 	}
 
 	/**

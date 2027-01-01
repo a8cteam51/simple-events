@@ -312,7 +312,7 @@ class SE_Calendar {
 
 		if ( $query->have_posts() ) {
 			foreach ( $query->posts as $previous_event ) {
-				$day = $this->get_first_day( $previous_event );
+				$day = $this->get_shown_day( $previous_event );
 				if ( $day && $day < $previous_date_time ) {
 					return $day;
 				}
@@ -323,17 +323,19 @@ class SE_Calendar {
 	}
 
 	/**
-	 * Get the first day that a date is shown on.
+	 * Get the first or last day that a date is shown on.
 	 *
 	 * @since 2.4.3
 	 *
-	 * @param WP_Post $date The event date post.
+	 * @param WP_Post $date     The event date post.
+	 * @param string  $meta_key The start or the end of the date.
 	 *
 	 * @return DateTime|null
 	 */
-	private function get_first_day( WP_Post $date ): ?DateTime {
-		$start = get_post_meta( $date->ID, 'se_event_date_start', true );
-		if ( ! is_numeric( $start ) ) {
+	private function get_shown_day( WP_Post $date, string $meta_key = 'se_event_date_start' ): ?DateTime {
+		$start     = get_post_meta( $date->ID, 'se_event_date_start', true );
+		$timestamp = get_post_meta( $date->ID, $meta_key, true );
+		if ( ! is_numeric( $start ) || ! is_numeric( $timestamp ) ) {
 			return null;
 		}
 
@@ -341,7 +343,7 @@ class SE_Calendar {
 			? se_get_all_day_timezone( $date->post_parent, $start )
 			: wp_timezone();
 
-		return $this->create_date_time( se_create_date_time_from_timestamp( $start, $timezone )->format( 'Y-m-d' ) );
+		return $this->create_date_time( se_create_date_time_from_timestamp( $timestamp, $timezone )->format( 'Y-m-d' ) );
 	}
 
 	/**
@@ -413,17 +415,19 @@ class SE_Calendar {
 			// At first try to get the next event with the start date.
 			$query = new WP_Query( $query_args( 'se_event_date_start' ) );
 			foreach ( $query->posts as $date ) {
-				if ( $this->get_first_day( $date ) > $next_date_time ) {
+				if ( $this->get_shown_day( $date ) > $next_date_time ) {
 					$next_event = $date;
 					break;
 				}
 			}
 
 			if ( ! $next_event ) {
-				// If we don't have a next event with the start date, try with the end date.
+				// If we don't have a next event with the start date, an event may still run on into the next month.
 				$query = new WP_Query( $query_args( 'se_event_date_end' ) );
-				if ( $query->have_posts() ) {
-					$next_event = $query->posts[0];
+				foreach ( $query->posts as $date ) {
+					if ( $this->get_shown_day( $date, 'se_event_date_end' ) > $next_date_time ) {
+						return ( clone $next_date_time )->modify( '+1 day' )->setTime( 0, 0, 0 );
+					}
 				}
 			}
 		} finally {
@@ -434,7 +438,7 @@ class SE_Calendar {
 			return null;
 		}
 
-		return $this->get_first_day( $next_event );
+		return $this->get_shown_day( $next_event );
 	}
 
 
