@@ -53,6 +53,19 @@ class SE_Calendar_Export {
 	}
 
 	/**
+	 * Turn HTML into the plain text that calendar apps show.
+	 *
+	 * @since 2.4.3
+	 *
+	 * @param string $html The HTML.
+	 *
+	 * @return string
+	 */
+	private static function plain_text( string $html ): string {
+		return html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	}
+
+	/**
 	 * Build iCal output.
 	 *
 	 * @return void
@@ -108,11 +121,10 @@ class SE_Calendar_Export {
 					$start_timestamp = (int) $event_date['start_date'];
 					$end_timestamp   = is_numeric( $event_date['end_date'] ) ? max( $start_timestamp, (int) $event_date['end_date'] ) : $start_timestamp;
 
-					$date_start = new \DateTimeImmutable();
-					$date_start = $date_start->setTimestamp( $start_timestamp );
-
-					$date_end = new \DateTimeImmutable();
-					$date_end = $date_end->setTimestamp( $end_timestamp );
+					// In the event's timezone, so an all-day event keeps its own days.
+					$timezone   = se_get_timezone( get_post_meta( $event_id, 'se_event_timezone', true ) );
+					$date_start = ( new \DateTimeImmutable( 'now', $timezone ) )->setTimestamp( $start_timestamp );
+					$date_end   = ( new \DateTimeImmutable( 'now', $timezone ) )->setTimestamp( $end_timestamp );
 
 					// Set the start and end as UTC.
 					$start_utc = $date_start->setTimezone( new \DateTimeZone( 'UTC' ) );
@@ -130,17 +142,16 @@ class SE_Calendar_Export {
 					} elseif ( $same_day ) {
 						$occurrence = new SingleDay( new Date( $date_start ) );
 					} else {
-						// so add +1 day to include the final day in the all-day span.
-						$end_date_exclusive = $date_end->modify( '+1 day' );
-						$occurrence         = new MultiDay( new Date( $start_utc ), new Date( $end_date_exclusive ) );
+						// The last day is included: the library adds the extra day that the format needs.
+						$occurrence = new MultiDay( new Date( $date_start ), new Date( $date_end ) );
 					}
 
 					// Create the event, with a unique but reproducible ID.
 					$uid   = md5( get_site_url() . '_' . $event_id . '_' . $event_date['start_date'] . '_' . $event_date['end_date'] );
 					$event = ( new Event( new UniqueIdentifier( $uid ) ) )
 						->setOccurrence( $occurrence )
-						->setSummary( get_the_title( $event_id ) )
-						->setDescription( esc_html( get_the_excerpt( $event_id ) ) );
+						->setSummary( self::plain_text( get_the_title( $event_id ) ) )
+						->setDescription( self::plain_text( get_the_excerpt( $event_id ) ) );
 
 					// Ensure we're working with a boolean.
 					$event_date['all_day'] = filter_var( $event_date['all_day'], FILTER_VALIDATE_BOOLEAN );

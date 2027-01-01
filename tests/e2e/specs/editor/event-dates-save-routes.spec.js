@@ -3,6 +3,7 @@ const {
 	openNewEvent,
 	setTitle,
 	canvas,
+	chooseTimezone,
 	clickAddDate,
 	waitForSaveQuiet,
 	readEditorState,
@@ -95,28 +96,6 @@ async function autosave( page ) {
 		window.wp.data.dispatch( 'core/editor' ).autosave()
 	);
 	await waitForSaveQuiet( page, 1500 );
-}
-
-/**
- * Choose the event's timezone in the block's settings.
- *
- * @param {import('@playwright/test').Page} page
- * @param {string}                          name
- */
-async function chooseTimezone( page, name ) {
-	await page.evaluate( () => {
-		const [ id ] = window.wp.data
-			.select( 'core/block-editor' )
-			.getBlocksByName( 'simple-events/event-info' );
-		window.wp.data.dispatch( 'core/block-editor' ).selectBlock( id );
-		window.wp.data
-			.dispatch( 'core/edit-post' )
-			.openGeneralSidebar( 'edit-post/block' );
-	} );
-	const timezone = page.locator( '.se-timezone-label input' );
-	await timezone.click();
-	await timezone.pressSequentially( name );
-	await page.getByRole( 'option', { name, exact: true } ).click();
 }
 
 /**

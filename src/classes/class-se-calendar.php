@@ -448,8 +448,9 @@ class SE_Calendar {
 				$event['post_date_gmt'] = $parent_post->post_date_gmt;
 				$event['post_modified'] = $parent_post->post_modified;
 				// Add the meta.
-				$event['event_start_date']   = se_create_date_time_from_timestamp( $event['event_start_date'] );
-				$event['event_end_date']     = se_create_date_time_from_timestamp( $event['event_end_date'] );
+				$timezone                    = self::get_display_timezone( $event );
+				$event['event_start_date']   = se_create_date_time_from_timestamp( $event['event_start_date'], $timezone );
+				$event['event_end_date']     = se_create_date_time_from_timestamp( $event['event_end_date'], $timezone );
 				$event['hide_start_time']    = '1' === get_post_meta( $parent_post->ID, 'se_event_hide_start_time', true );
 				$event['hide_end_time']      = '1' === get_post_meta( $parent_post->ID, 'se_event_hide_end_time', true );
 				$event['open_in_new_window'] = (bool) get_post_meta( $parent_post->ID, 'se_event_open_in_new_window', true );
@@ -482,6 +483,21 @@ class SE_Calendar {
 
 
 	/**
+	 * Get the timezone to show a date in: the event's own for an all-day date, otherwise the site's.
+	 *
+	 * @since 2.4.3
+	 *
+	 * @param array $event_date A date from SE_Event_Query_Utils::get_event_dates_for_range().
+	 *
+	 * @return DateTimeZone
+	 */
+	private static function get_display_timezone( array $event_date ): DateTimeZone {
+		return empty( $event_date['event_all_day'] )
+			? wp_timezone()
+			: se_get_timezone( get_post_meta( $event_date['event_id'], 'se_event_timezone', true ) );
+	}
+
+	/**
 	 * Group event dates by the calendar day they render on ('Y-m-d' => dates).
 	 *
 	 * A date lands on every day it spans, from its start day to its end day.
@@ -499,8 +515,11 @@ class SE_Calendar {
 		$last_cell  = ( new DateTime( '@' . $range_end->getTimestamp() ) )->setTimezone( $range_end->getTimezone() )->setTime( 0, 0, 0 );
 
 		foreach ( $event_dates as $event_date ) {
-			$day      = se_create_date_time_from_timestamp( $event_date['event_start_date'] )->setTime( 0, 0, 0 );
-			$last_day = se_create_date_time_from_timestamp( $event_date['event_end_date'] )->setTime( 0, 0, 0 );
+			$timezone = self::get_display_timezone( $event_date );
+
+			// The day in that timezone, as a cell on the grid.
+			$day      = $this->create_date_time( se_create_date_time_from_timestamp( $event_date['event_start_date'], $timezone )->format( 'Y-m-d' ) );
+			$last_day = $this->create_date_time( se_create_date_time_from_timestamp( $event_date['event_end_date'], $timezone )->format( 'Y-m-d' ) );
 
 			// An end before its start is bad data; place it on the start day alone.
 			if ( $last_day < $day ) {

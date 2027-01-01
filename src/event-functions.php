@@ -518,16 +518,17 @@ function se_event_get_venue( $event_id ) {
  */
 function se_event_is_expired( $event_id ) {
 	$event_dates = se_event_get_event_dates( $event_id );
+	$timezone    = se_get_timezone( get_post_meta( $event_id, 'se_event_timezone', true ) );
 
 	$latest_date = null;
 	foreach ( $event_dates as $date ) {
 		// Get the end date.
 		$end_date = $date['end_date'];
 
-		// If the event is all day, get the start date.
+		// An all-day event lasts until the end of its last day.
 		if ( $date['all_day'] ) {
-			$temp     = se_create_date_time_from_timestamp( $date['start_date'] );
-			$end_date = $temp->setTime( 23, 59, 59 )->getTimestamp();
+			$last_day = se_create_date_time_from_timestamp( max( (int) $date['start_date'], (int) $end_date ), $timezone );
+			$end_date = $last_day->setTime( 23, 59, 59 )->getTimestamp();
 		}
 
 		// If the end date is greater than the latest date, set it.

@@ -28,11 +28,12 @@ async function openNewEvent( page ) {
 	await page.goto( NEW_EVENT_PATH );
 
 	// Wait for the editor to finish booting.
-	await page.waitForFunction( () =>
-		window.wp &&
-		window.wp.data &&
-		window.wp.data.select( 'core/editor' ) &&
-		window.wp.data.select( 'core/editor' ).getCurrentPostId() > 0
+	await page.waitForFunction(
+		() =>
+			window.wp &&
+			window.wp.data &&
+			window.wp.data.select( 'core/editor' ) &&
+			window.wp.data.select( 'core/editor' ).getCurrentPostId() > 0
 	);
 
 	// Dismiss the Gutenberg welcome guide modal — it intercepts clicks on the
@@ -48,14 +49,18 @@ async function openNewEvent( page ) {
 	} );
 
 	// If the modal is already rendered, wait for it to detach.
-	await page.locator( '.components-modal__screen-overlay' )
+	await page
+		.locator( '.components-modal__screen-overlay' )
 		.waitFor( { state: 'detached', timeout: 5000 } )
 		.catch( () => {} );
 
 	// Wait for the auto-inserted event-info block.
 	await page.waitForFunction( () => {
 		const blocks = window.wp.data.select( 'core/block-editor' ).getBlocks();
-		return blocks && blocks.some( ( b ) => b.name === 'simple-events/event-info' );
+		return (
+			blocks &&
+			blocks.some( ( b ) => b.name === 'simple-events/event-info' )
+		);
 	} );
 }
 
@@ -66,7 +71,7 @@ async function openNewEvent( page ) {
  * dirty state and child-date persistence do.
  *
  * @param {import('@playwright/test').Page} page
- * @param {string} title
+ * @param {string}                          title
  */
 async function setTitle( page, title ) {
 	await page.evaluate( ( t ) => {
@@ -99,11 +104,16 @@ async function clickDone( page ) {
  */
 async function publish( page ) {
 	// First click opens the publish sidebar.
-	await page.getByRole( 'button', { name: /^publish$/i } ).first().click();
+	await page
+		.getByRole( 'button', { name: /^publish$/i } )
+		.first()
+		.click();
 	// Wait for the panel to render — name-then-confirm flow.
 	await page.waitForTimeout( 500 );
 	// Second click confirms — there should now be a second Publish button in the panel.
-	const confirmPublish = page.getByRole( 'button', { name: /^publish$/i } ).nth( 1 );
+	const confirmPublish = page
+		.getByRole( 'button', { name: /^publish$/i } )
+		.nth( 1 );
 	if ( await confirmPublish.isVisible().catch( () => false ) ) {
 		await confirmPublish.click();
 	}
@@ -115,8 +125,8 @@ async function publish( page ) {
  * after the first one completes.
  *
  * @param {import('@playwright/test').Page} page
- * @param {number} quietMs
- * @param {number} timeoutMs
+ * @param {number}                          quietMs
+ * @param {number}                          timeoutMs
  */
 async function waitForSaveQuiet( page, quietMs = 3000, timeoutMs = 30000 ) {
 	const start = Date.now();
@@ -133,7 +143,9 @@ async function waitForSaveQuiet( page, quietMs = 3000, timeoutMs = 30000 ) {
 		}
 		await page.waitForTimeout( 250 );
 	}
-	throw new Error( `Editor never settled (>${ timeoutMs }ms with no ${ quietMs }ms quiet window)` );
+	throw new Error(
+		`Editor never settled (>${ timeoutMs }ms with no ${ quietMs }ms quiet window)`
+	);
 }
 
 /**
@@ -145,7 +157,9 @@ async function readEditorState( page ) {
 	return page.evaluate( () => {
 		const editor = window.wp.data.select( 'core/editor' );
 		const blockEditor = window.wp.data.select( 'core/block-editor' );
-		const eventInfo = blockEditor.getBlocks().find( ( b ) => b.name === 'simple-events/event-info' );
+		const eventInfo = blockEditor
+			.getBlocks()
+			.find( ( b ) => b.name === 'simple-events/event-info' );
 		return {
 			postId: editor.getCurrentPostId(),
 			status: editor.getEditedPostAttribute( 'status' ),
@@ -200,7 +214,7 @@ function startNetworkCounter( page ) {
  * setting up an application password.
  *
  * @param {import('@playwright/test').Page} page
- * @param {number} eventId
+ * @param {number}                          eventId
  */
 async function fetchChildDates( page, eventId ) {
 	return page.evaluate( async ( id ) => {
@@ -210,7 +224,30 @@ async function fetchChildDates( page, eventId ) {
 	}, eventId );
 }
 
+/**
+ * Choose the event's timezone in the block's settings.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string}                          name
+ */
+async function chooseTimezone( page, name ) {
+	await page.evaluate( () => {
+		const [ id ] = window.wp.data
+			.select( 'core/block-editor' )
+			.getBlocksByName( 'simple-events/event-info' );
+		window.wp.data.dispatch( 'core/block-editor' ).selectBlock( id );
+		window.wp.data
+			.dispatch( 'core/edit-post' )
+			.openGeneralSidebar( 'edit-post/block' );
+	} );
+	const timezone = page.locator( '.se-timezone-label input' );
+	await timezone.click();
+	await timezone.pressSequentially( name );
+	await page.getByRole( 'option', { name, exact: true } ).click();
+}
+
 module.exports = {
+	chooseTimezone,
 	canvas,
 	openNewEvent,
 	setTitle,
