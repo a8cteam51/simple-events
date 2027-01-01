@@ -90,6 +90,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 	let currentTimezone = timezone || TIMEZONE;
 	// As stored on the event: empty means "same as site".
 	let storedTimezone = timezone;
+	let selectedTimezone = timezone;
 	let isDirty = false;
 
 	// Meta sync helpers
@@ -122,7 +123,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		// If orginal timezone is not the same as current timezone, update current timezone
 		if (originalTimezone !== currentTimezone && '' !== currentTimezone) {
 			originalTimezone = currentTimezone;
-			storedTimezone = currentTimezone;
+			storedTimezone = selectedTimezone;
 		}
 
 		return getCurrentDates();
@@ -155,7 +156,9 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		const changedSince = currentTimezone !== submittedTimezone || !isEqual(currentDates, submitted);
 
 		originalDates = cloneDeep(savedDates);
-		if (submittedTimezone !== originalTimezone) {
+		if (submittedTimezone === currentTimezone) {
+			storedTimezone = selectedTimezone;
+		} else if (submittedTimezone !== originalTimezone) {
 			storedTimezone = submittedTimezone;
 		}
 		originalTimezone = submittedTimezone;
@@ -264,6 +267,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 		// Update internal state
 		currentDates = updatedDates;
 		currentTimezone = newTimezone;
+		selectedTimezone = newTimezone;
 		isDirty = true; // Mark as dirty since timezone changed
 
 		// Write only the key we own — editPost merges meta, and the captured
@@ -393,6 +397,7 @@ export const dateManager = (initialDates = [], timezone = '', metaSync = null) =
 	const revertDates = () => {
 		currentDates = cloneDeep(originalDates);
 		currentTimezone = originalTimezone;
+		selectedTimezone = storedTimezone;
 		isDirty = false;
 
 		// Write only the key we own — see updateTimezone.

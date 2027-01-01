@@ -697,6 +697,12 @@ registerBlockType('simple-events/event-info', {
 			}
 		};
 
+		// Changing either set of dates would overwrite the other, so the user has to choose first.
+		const isChoicePending = Boolean(
+			eventPageDates && attributes.eventDates?.length &&
+			dateManagerState && !dateManagerState.getCurrentDates().isDirty
+		);
+
 		/**
 		 * Renders a notice when the event page shows other dates than the saved ones.
 		 *
@@ -705,10 +711,11 @@ registerBlockType('simple-events/event-info', {
 		 * @return {JSX.Element|null} The notice, or null if the dates match.
 		 */
 		const getEventPageDatesNotice = () => {
-			const { dates = [], isDirty } = dateManagerState?.getCurrentDates() || {};
-			if (!eventPageDates || isDirty || !attributes.eventDates?.length) {
+			if (!isChoicePending) {
 				return null;
 			}
+
+			const { dates } = dateManagerState.getCurrentDates();
 
 			const actions = [{
 				label: __('Use the event page\'s dates', 'simple-events'),
@@ -875,7 +882,7 @@ registerBlockType('simple-events/event-info', {
 			const attributes = {
 				eventVenue: meta?.se_event_venue,
 				eventLocation: meta?.se_event_location,
-				eventDates: dateManagerState?.getCurrentDates()?.dates,
+				eventDates: isChoicePending ? eventPageDates : dateManagerState?.getCurrentDates()?.dates,
 				eventTimezone: dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone,
 				externalLink: meta?.se_event_external_link,
 				externalLinkLabel: meta?.se_event_external_link_label,
@@ -937,7 +944,7 @@ registerBlockType('simple-events/event-info', {
 							</span>
 						</div>
 					) : (
-						<Fragment>
+						<Disabled isDisabled={isChoicePending} style={isChoicePending ? { opacity: 0.6 } : undefined}>
 							{/* Called, not rendered as a component: it is redefined on every render, which would close an open date picker. */}
 							{EventDateTime({
 								dates: dateManagerState?.getCurrentDates()?.dates,
@@ -966,7 +973,7 @@ registerBlockType('simple-events/event-info', {
 									style={{ flex: 1 }}
 								/>
 							</div>
-						</Fragment>
+						</Disabled>
 					)}
 					<TextControl
 						className="se-location-label"
@@ -1045,22 +1052,24 @@ registerBlockType('simple-events/event-info', {
 								({__('Change', 'simple-events')})
 							</a>
 						</PanelRow>
-						<ComboboxControl
-							className="se-timezone-label"
-							label={__('Time Zone', 'simple-events')}
-							help={__(
-								"Events default to the site's time zone as configured in the WordPress settings. If this event is happening in a different region, manually set the time zone here.",
-								'simple-events'
-							)}
-							value={dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone ?? TIMEZONE}
-							options={TIMEZONES}
-							onChange={(value) => {
-								if (enhancedDateManagerInstance?.updateTimezone) {
-									enhancedDateManagerInstance.updateTimezone(value);
-									setRefreshCounter(prev => prev + 1);
-								}
-							}}
-						/>
+						<Disabled isDisabled={isChoicePending} style={isChoicePending ? { opacity: 0.6 } : undefined}>
+							<ComboboxControl
+								className="se-timezone-label"
+								label={__('Time Zone', 'simple-events')}
+								help={__(
+									"Events default to the site's time zone as configured in the WordPress settings. If this event is happening in a different region, manually set the time zone here.",
+									'simple-events'
+								)}
+								value={dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone ?? TIMEZONE}
+								options={TIMEZONES}
+								onChange={(value) => {
+									if (enhancedDateManagerInstance?.updateTimezone) {
+										enhancedDateManagerInstance.updateTimezone(value);
+										setRefreshCounter(prev => prev + 1);
+									}
+								}}
+							/>
+						</Disabled>
 						<ToggleControl
 							label={__(
 								'Display Time Zone in Front-end',

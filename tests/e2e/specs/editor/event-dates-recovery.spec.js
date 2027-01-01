@@ -3,6 +3,7 @@ const {
 	openNewEvent,
 	setTitle,
 	canvas,
+	chooseTimezone,
 	clickAddDate,
 	waitForSaveQuiet,
 	readEditorState,
@@ -91,7 +92,7 @@ test( 'undo does not stop a changed date from being saved', async ( {
 	expect( ( await fetchChildDates( page, postId ) ).dates ).toHaveLength( 2 );
 } );
 
-test( 'Revert Changes keeps "Same as site"', async ( { page } ) => {
+test( 'Revert Changes keeps the saved timezone', async ( { page } ) => {
 	const setSiteTimezone = ( timezone ) =>
 		page.evaluate(
 			( value ) =>
@@ -108,20 +109,26 @@ test( 'Revert Changes keeps "Same as site"', async ( { page } ) => {
 	try {
 		const postId = await openSavedEvent( page, 'E2E Revert Same As Site' );
 		await editDates( page );
-		await clickAddDate( page );
-		await canvas( page ).locator( '.se-revert-changes-button' ).click();
-		await save( page );
+		const addAndRevert = async () => {
+			await clickAddDate( page );
+			await canvas( page ).locator( '.se-revert-changes-button' ).click();
+			await save( page );
 
-		const meta = await page.evaluate(
-			async ( id ) =>
-				(
-					await window.wp.apiFetch( {
+			const { meta } = await page.evaluate(
+				( id ) =>
+					window.wp.apiFetch( {
 						path: `/wp/v2/se-event/${ id }?context=edit`,
-					} )
-				 ).meta,
-			postId
-		);
-		expect( meta.se_event_timezone ).toBe( '' );
+					} ),
+				postId
+			);
+			return meta.se_event_timezone;
+		};
+		expect( await addAndRevert() ).toBe( '' );
+
+		// The site's own timezone, chosen by name.
+		await chooseTimezone( page, 'Europe/London' );
+		await save( page );
+		expect( await addAndRevert() ).toBe( 'Europe/London' );
 	} finally {
 		await setSiteTimezone( '' );
 	}
@@ -219,12 +226,24 @@ test.describe( 'The event page has other dates than the calendar', () => {
 	test( 'Done and Revert Changes keep the choice open', async ( { page } ) => {
 		await openMismatch( page, 'E2E Event Page Dates Kept', 0 );
 
+		// Changing a date or the timezone would overwrite the event page's dates.
+		const disabled = ( scope, selector ) =>
+			scope.locator( `[inert] ${ selector }` );
+		await canvas( page )
+			.locator( '[data-type="simple-events/event-info"]' )
+			.click( { position: { x: 5, y: 5 } } );
+		await expect(
+			disabled( canvas( page ), '.se-add-date-button' )
+		).toHaveCount( 1 );
+		await expect( disabled( page, '.se-timezone-label' ) ).not.toHaveCount( 0 );
+
 		await canvas( page ).getByRole( 'button', { name: 'Done' } ).click();
 		await expect( notice( page ) ).toBeVisible();
 		expect( await pageDates( page ) ).toBe( 2 );
 
 		await button( page, "Use the event page's dates" ).click();
 		await expect( notice( page ) ).toHaveCount( 0 );
+		await expect( disabled( page, '.se-timezone-label' ) ).toHaveCount( 0 );
 		await canvas( page ).locator( '.se-revert-changes-button' ).click();
 		await expect( notice( page ) ).toBeVisible();
 		expect( await pageDates( page ) ).toBe( 2 );
@@ -234,6 +253,11 @@ test.describe( 'The event page has other dates than the calendar', () => {
 		page,
 	} ) => {
 		const postId = await openMismatch( page, 'E2E Calendar Dates', 1 );
+		// The preview shows what the event page shows.
+		const block = canvas( page ).locator(
+			'[data-type="simple-events/event-info"]'
+		);
+		await expect( block ).toContainText( /20\d\d[^]*20\d\d/ );
 
 		await setTitle( page, 'E2E Calendar Dates, Changed' );
 		await save( page );
@@ -244,6 +268,7 @@ test.describe( 'The event page has other dates than the calendar', () => {
 
 		await button( page, "Use the calendar's dates" ).click();
 		await expect( notice( page ) ).toHaveCount( 0 );
+		await expect( block ).not.toContainText( /20\d\d[^]*20\d\d/ );
 		await save( page );
 		await page.reload();
 		await expect.poll( () => pageDates( page ) ).toBe( 1 );
