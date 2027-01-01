@@ -58,6 +58,7 @@ if ( ! is_file( SE_PLUGIN_DIR . '/vendor/autoload.php' ) ) {
 require_once SE_PLUGIN_DIR . '/vendor/autoload.php';
 
 
+require_once SE_SRC_PATH . '/classes/class-se-event-date-rest-controller.php';
 require_once SE_SRC_PATH . '/classes/class-se-event-post-type.php';
 require_once SE_SRC_PATH . '/classes/class-se-event-query-utils.php';
 require_once SE_SRC_PATH . '/classes/class-se-blocks.php';
