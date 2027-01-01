@@ -258,8 +258,6 @@ class SE_Calendar {
 	 * @return DateTime|null
 	 */
 	public function get_previous_month_with_events( $current_date, $sequential = false ) {
-		global $wpdb;
-
 		if ( $sequential ) {
 			$previous_date_time = clone $current_date;
 			$previous_date_time->modify( 'first day of this month' );
@@ -269,57 +267,83 @@ class SE_Calendar {
 			return $previous_date_time;
 		}
 
-		$previous_date_time = clone $current_date;
-		$previous_date_time->modify( 'first day of this month' );
-		$previous_date_time->settime( 0, 0, 0 );
+		$month_start = ( clone $current_date )->modify( 'first day of this month' )->setTime( 0, 0, 0 );
+		$month       = null;
 
-		$args = array(
-			'post_type'      => SE_Event_Post_Type::$event_date_post_type,
-			'post_status'    => 'publish',
-			// More than one, as an all-day event in another timezone can belong to the month on screen.
-			'posts_per_page' => 10,
-			'no_found_rows'  => true,
-			'meta_query'     => array(
-				'relation'     => 'AND',
-				'start_clause' => array(
-					'key'     => 'se_event_date_start',
-					'value'   => $previous_date_time->getTimestamp(),
-					'compare' => '<',
+		// The date that starts last can be over before one that started earlier, so check both.
+		foreach ( array( 'se_event_date_start', 'se_event_date_end' ) as $meta_key ) {
+			foreach ( $this->get_dates_by( $meta_key, 'DESC', array( array( 'se_event_date_start', '<', $month_start ) ) ) as $date ) {
+				$first_day = $this->get_shown_day( $date );
+				if ( ! $first_day || $first_day >= $month_start ) {
+					continue;
+				}
+
+				// The calendar shows a date that ends before it starts on its first day.
+				$last_day = max( $first_day, $this->get_shown_day( $date, 'se_event_date_end' ) );
+				$month    = max( $month, min( $last_day, ( clone $month_start )->modify( '-1 day' ) ) );
+			}
+		}
+
+		return $month;
+	}
+
+	/**
+	 * Get the dates that the calendar shows, in order of their start or end.
+	 *
+	 * @since 2.4.4
+	 *
+	 * @param string $meta_key   The start or the end of the date.
+	 * @param string $order      ASC or DESC.
+	 * @param array  $conditions The meta key, comparison and DateTime of each condition.
+	 *
+	 * @return WP_Post[] More than one, as an all-day event in another timezone can belong to the month on screen.
+	 */
+	private function get_dates_by( string $meta_key, string $order, array $conditions ): array {
+		$meta_query = array(
+			'relation'     => 'AND',
+			'order_clause' => array(
+				'key'     => $meta_key,
+				'compare' => 'EXISTS',
+			),
+			array(
+				'relation' => 'OR',
+				array(
+					'key'     => 'se_event_hide_from_calendar',
+					'compare' => 'NOT EXISTS',
 				),
 				array(
-					'relation' => 'OR',
-					array(
-						'key'     => 'se_event_hide_from_calendar',
-						'compare' => 'NOT EXISTS',
-					),
-					array(
-						'key'     => 'se_event_hide_from_calendar',
-						'value'   => '1',
-						'compare' => '!=',
-					),
+					'key'     => 'se_event_hide_from_calendar',
+					'value'   => '1',
+					'compare' => '!=',
 				),
 			),
-			'orderby'        => array( 'start_clause' => 'DESC' ),
 		);
+		foreach ( $conditions as list( $key, $compare, $date_time ) ) {
+			$meta_query[] = array(
+				'key'     => $key,
+				'value'   => $date_time->getTimestamp(),
+				'compare' => $compare,
+			);
+		}
 
 		// Only consider dates whose parent event is published (same guard the grid uses).
 		add_filter( 'posts_where', array( 'SE_Event_Query_Utils', 'filter_event_dates_where' ), 10, 2 );
 		try {
-			$query = new WP_Query( $args );
+			$query = new WP_Query(
+				array(
+					'post_type'      => SE_Event_Post_Type::$event_date_post_type,
+					'post_status'    => 'publish',
+					'posts_per_page' => 10,
+					'no_found_rows'  => true,
+					'meta_query'     => $meta_query,
+					'orderby'        => array( 'order_clause' => $order ),
+				)
+			);
 		} finally {
 			remove_filter( 'posts_where', array( 'SE_Event_Query_Utils', 'filter_event_dates_where' ), 10 );
 		}
 
-		if ( $query->have_posts() ) {
-			foreach ( $query->posts as $previous_event ) {
-				$day = $this->get_shown_day( $previous_event );
-				if ( $day && $day < $previous_date_time ) {
-					return $day;
-				}
-			}
-		}
-
-		return null;
+		return $query->posts;
 	}
 
 	/**
@@ -364,83 +388,32 @@ class SE_Calendar {
 			return $next_date_time;
 		}
 
-		/**
-		 * Compile a shared set of query args.
-		 *
-		 * @var string $meta_key The meta key to use for the query.
-		 * @var DateTime $next_date_time The end of the month on screen.
-		 *
-		 * @return array The query arguments.
-		 */
-		$next_date_time = clone $current_date;
-		$next_date_time->modify( 'last day of this month' );
-		$next_date_time->settime( 23, 59, 59 );
+		$month_end = ( clone $current_date )->modify( 'last day of this month' )->setTime( 23, 59, 59 );
 
-		$query_args = function ( string $meta_key ) use ( $next_date_time ) {
-			return array(
-				'post_type'      => SE_Event_Post_Type::$event_date_post_type,
-				'post_status'    => 'publish',
-				// More than one, as in get_previous_month_with_events().
-				'posts_per_page' => 10,
-				'no_found_rows'  => true,
-				'meta_query'     => array(
-					'relation'    => 'AND',
-					'date_clause' => array(
-						'key'     => $meta_key,
-						'value'   => $next_date_time->getTimestamp(),
-						'compare' => '>',
-					),
-					array(
-						'relation' => 'OR',
-						array(
-							'key'     => 'se_event_hide_from_calendar',
-							'compare' => 'NOT EXISTS',
-						),
-						array(
-							'key'     => 'se_event_hide_from_calendar',
-							'value'   => '1',
-							'compare' => '!=',
-						),
-					),
-				),
-				'orderby'        => array( 'date_clause' => 'ASC' ),
-			);
-		};
-
-		$next_event = null;
-
-		// Only consider dates whose parent event is published (same guard the grid uses).
-		add_filter( 'posts_where', array( 'SE_Event_Query_Utils', 'filter_event_dates_where' ), 10, 2 );
-		try {
-			// At first try to get the next event with the start date.
-			$query = new WP_Query( $query_args( 'se_event_date_start' ) );
-			foreach ( $query->posts as $date ) {
-				if ( $this->get_shown_day( $date ) > $next_date_time ) {
-					$next_event = $date;
-					break;
-				}
+		// An event that runs on into the next month.
+		$running = array(
+			array( 'se_event_date_start', '<=', $month_end ),
+			array( 'se_event_date_end', '>', $month_end ),
+		);
+		foreach ( $this->get_dates_by( 'se_event_date_end', 'DESC', $running ) as $date ) {
+			if ( $this->get_shown_day( $date, 'se_event_date_end' ) > $month_end ) {
+				return ( clone $month_end )->modify( '+1 day' )->setTime( 0, 0, 0 );
 			}
-
-			if ( ! $next_event ) {
-				// If we don't have a next event with the start date, an event may still run on into the next month.
-				$query = new WP_Query( $query_args( 'se_event_date_end' ) );
-				foreach ( $query->posts as $date ) {
-					if ( $this->get_shown_day( $date, 'se_event_date_end' ) > $next_date_time ) {
-						return ( clone $next_date_time )->modify( '+1 day' )->setTime( 0, 0, 0 );
-					}
-				}
-			}
-		} finally {
-			remove_filter( 'posts_where', array( 'SE_Event_Query_Utils', 'filter_event_dates_where' ), 10 );
 		}
 
-		if ( empty( $next_event ) ) {
-			return null;
+		foreach ( $this->get_dates_by( 'se_event_date_start', 'ASC', array( array( 'se_event_date_start', '>', $month_end ) ) ) as $date ) {
+			$day = $this->get_shown_day( $date );
+			if ( $day > $month_end ) {
+				return $day;
+			}
+			// An all-day event in a timezone behind the site's can start on the month on screen and run on.
+			if ( $this->get_shown_day( $date, 'se_event_date_end' ) > $month_end ) {
+				return ( clone $month_end )->modify( '+1 day' )->setTime( 0, 0, 0 );
+			}
 		}
 
-		return $this->get_shown_day( $next_event );
+		return null;
 	}
-
 
 	/**
 	 * Build the display events for a single calendar day from its bucketed dates.
