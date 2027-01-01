@@ -90,10 +90,10 @@ class SE_Block_Variations {
 		$feed_type  = $parsed_block['attrs']['query']['feedType'];
 		$feed_order = $parsed_block['attrs']['query']['order'];
 
-		// Inherit taxonomy query from global WP_Query if in taxonomy archive context
+		// Inherit the taxonomy query on an archive of an event taxonomy. No event matches any other.
 		if ( ! empty( $parsed_block['attrs']['query']['inheritTaxQuery'] ) ) {
 			global $wp_query;
-			if ( is_tax() && ! empty( $wp_query->tax_query ) ) {
+			if ( is_tax( get_object_taxonomies( SE_Event_Post_Type::$post_type ) ) && ! empty( $wp_query->tax_query ) ) {
 				$query['tax_query'] = $wp_query->tax_query->queries;
 			}
 		}
@@ -203,9 +203,8 @@ class SE_Block_Variations {
 		if ( ! empty( $args['tax_query'] ) && is_array( $args['tax_query'] ) ) {
 			// Ensure we only get the correct event date for each
 			$post_ids = SE_Event_Query_Utils::get_child_date_posts_from_tax_query( $args['tax_query'] );
-			if ( ! empty( $post_ids ) ) {
-				$args['post__in'] = $post_ids;
-			}
+			// WP_Query ignores an empty post__in, so restrict to an impossible ID.
+			$args['post__in'] = empty( $post_ids ) ? array( 0 ) : $post_ids;
 
 			// Unset the tax query to avoid conflicts.
 			unset( $args['tax_query'] );

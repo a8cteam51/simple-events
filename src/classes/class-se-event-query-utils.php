@@ -247,25 +247,32 @@ class SE_Event_Query_Utils {
 		$feed_order = $query->query_vars['feed_order'];
 		$meta_key   = 'desc' === strtolower( $feed_order ) ? 'se_event_date_end' : 'se_event_date_start';
 
-		// Get the current time filtering from the main query's meta_query
+		// Apply the main query's date conditions to the subquery too, so it only
+		// picks from the dates the main query can return.
+		$conditions  = array();
 		$time_filter = '';
 		$meta_query  = $query->get( 'meta_query' );
 		if ( ! empty( $meta_query ) && is_array( $meta_query ) ) {
 			foreach ( $meta_query as $meta_condition ) {
-				if ( isset( $meta_condition['key'] ) && 'se_event_date_end' === $meta_condition['key'] ) {
-					$compare = $meta_condition['compare'];
-					$value   = $meta_condition['value'];
-
-					// Add the same time filtering to the subquery
-					if ( '>=' === $compare ) {
-						// For upcoming events
-						$time_filter = "AND pm3.meta_value >= {$value}";
-					} elseif ( '<' === $compare ) {
-						// For past events
-						$time_filter = "AND pm3.meta_value < {$value}";
-					}
-					break;
+				if (
+					! isset( $meta_condition['key'], $meta_condition['value'], $meta_condition['compare'] )
+					|| ! in_array( $meta_condition['key'], array( 'se_event_date_start', 'se_event_date_end' ), true )
+					|| ! in_array( $meta_condition['compare'], array( '>', '>=', '<', '<=' ), true )
+					|| ! is_numeric( $meta_condition['value'] )
+				) {
+					continue;
 				}
+
+				$conditions[] = $wpdb->prepare(
+					"EXISTS ( SELECT 1 FROM {$wpdb->postmeta} pm3 WHERE pm3.post_id = p2.ID AND pm3.meta_key = %s AND pm3.meta_value {$meta_condition['compare']} %d )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The comparison is one of the four above.
+					$meta_condition['key'],
+					$meta_condition['value']
+				);
+			}
+
+			if ( $conditions ) {
+				$relation    = 'OR' === strtoupper( $meta_query['relation'] ?? 'AND' ) ? ' OR ' : ' AND ';
+				$time_filter = ' AND ( ' . implode( $relation, $conditions ) . ' )';
 			}
 		}
 
@@ -284,7 +291,6 @@ class SE_Event_Query_Utils {
 					SELECT " . ( 'desc' === strtolower( $feed_order ) ? 'MAX' : 'MIN' ) . "(pm2.meta_value)
 					FROM {$wpdb->posts} p2
 					INNER JOIN {$wpdb->postmeta} pm2 ON p2.ID = pm2.post_id AND pm2.meta_key = '{$meta_key}'
-					" . ( $time_filter ? "INNER JOIN {$wpdb->postmeta} pm3 ON p2.ID = pm3.post_id AND pm3.meta_key = 'se_event_date_end'" : '' ) . "
 					WHERE p2.post_parent = p1.post_parent
 					AND p2.post_type = '" . SE_Event_Post_Type::$event_date_post_type . "'
 					AND p2.post_status = 'publish'

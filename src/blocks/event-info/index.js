@@ -743,7 +743,7 @@ registerBlockType('simple-events/event-info', {
 						eventDateTime={date}
 						removeDate={null}
 						hasMultipleDates={dates.length > 1}
-						currentTimezone={dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone ?? TIMEZONE}
+						currentTimezone={(dateManagerState?.getCurrentDates()?.timezone ?? meta?.se_event_timezone) || TIMEZONE}
 						dateManagerInstance={enhancedDateManagerInstance}
 					/>
 				);

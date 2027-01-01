@@ -308,10 +308,14 @@ const DateTimeGroupNew = ({
 							newEventDateTime.all_day = !currentEventDateTime.all_day;
 
 							newEventDateTime.start_date = getMoment(
-								newEventDateTime.start_date
+								newEventDateTime.start_date,
+								false,
+								currentTimezone
 							);
 							newEventDateTime.end_date = getMoment(
-								newEventDateTime.end_date
+								newEventDateTime.end_date,
+								false,
+								currentTimezone
 							);
 
 							// If all day event, set time between 00:00 and 23:59.
@@ -328,10 +332,12 @@ const DateTimeGroupNew = ({
 							}
 
 							newEventDateTime.start_date = getTimestamp(
-								newEventDateTime.start_date
+								newEventDateTime.start_date,
+								currentTimezone
 							);
 							newEventDateTime.end_date = getTimestamp(
-								newEventDateTime.end_date
+								newEventDateTime.end_date,
+								currentTimezone
 							);
 
 							// Use dateManagerInstance to save the changes if available

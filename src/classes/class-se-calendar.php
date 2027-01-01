@@ -153,8 +153,9 @@ class SE_Calendar {
 
 		// Fetch the whole visible grid in a single query, bucketed per day,
 		// instead of one query per calendar cell (the old N+1 hot spot).
+		// A day more on each side, as an all-day event in another timezone can start or end there.
 		$range_events = $this->bucket_event_dates_by_day(
-			SE_Event_Query_Utils::get_event_dates_for_range( $start_day->getTimestamp(), $end_day->getTimestamp() ),
+			SE_Event_Query_Utils::get_event_dates_for_range( $start_day->getTimestamp() - DAY_IN_SECONDS, $end_day->getTimestamp() + DAY_IN_SECONDS ),
 			$start_day,
 			$end_day
 		);
@@ -275,7 +276,8 @@ class SE_Calendar {
 		$args = array(
 			'post_type'      => SE_Event_Post_Type::$event_date_post_type,
 			'post_status'    => 'publish',
-			'posts_per_page' => 1,
+			// More than one, as an all-day event in another timezone can belong to the month on screen.
+			'posts_per_page' => 10,
 			'no_found_rows'  => true,
 			'meta_query'     => array(
 				'relation'     => 'AND',
@@ -309,14 +311,39 @@ class SE_Calendar {
 		}
 
 		if ( $query->have_posts() ) {
-			$previous_event = $query->posts[0];
+			foreach ( $query->posts as $previous_event ) {
+				$day = $this->get_shown_day( $previous_event );
+				if ( $day && $day < $previous_date_time ) {
+					return $day;
+				}
+			}
+		}
 
-			// Get the start date of the previous event.
-			$previous_event_start_date = get_post_meta( $previous_event->ID, 'se_event_date_start', true );
-			return is_numeric( $previous_event_start_date ) ? se_create_date_time_from_timestamp( $previous_event_start_date ) : null;
-		} else {
+		return null;
+	}
+
+	/**
+	 * Get the first or last day that a date is shown on.
+	 *
+	 * @since 2.4.3
+	 *
+	 * @param WP_Post $date     The event date post.
+	 * @param string  $meta_key The start or the end of the date.
+	 *
+	 * @return DateTime|null
+	 */
+	private function get_shown_day( WP_Post $date, string $meta_key = 'se_event_date_start' ): ?DateTime {
+		$start     = get_post_meta( $date->ID, 'se_event_date_start', true );
+		$timestamp = get_post_meta( $date->ID, $meta_key, true );
+		if ( ! is_numeric( $start ) || ! is_numeric( $timestamp ) ) {
 			return null;
 		}
+
+		$timezone = get_post_meta( $date->ID, 'se_event_all_day', true )
+			? se_get_all_day_timezone( $date->post_parent, $start )
+			: wp_timezone();
+
+		return $this->create_date_time( se_create_date_time_from_timestamp( $timestamp, $timezone )->format( 'Y-m-d' ) );
 	}
 
 	/**
@@ -341,19 +368,20 @@ class SE_Calendar {
 		 * Compile a shared set of query args.
 		 *
 		 * @var string $meta_key The meta key to use for the query.
-		 * @var DateTime $current_date The current date.
+		 * @var DateTime $next_date_time The end of the month on screen.
 		 *
 		 * @return array The query arguments.
 		 */
-		$query_args = function ( string $meta_key ) use ( $current_date ) {
-			$next_date_time = clone $current_date;
-			$next_date_time->modify( 'last day of this month' );
-			$next_date_time->settime( 23, 59, 59 );
+		$next_date_time = clone $current_date;
+		$next_date_time->modify( 'last day of this month' );
+		$next_date_time->settime( 23, 59, 59 );
 
+		$query_args = function ( string $meta_key ) use ( $next_date_time ) {
 			return array(
 				'post_type'      => SE_Event_Post_Type::$event_date_post_type,
 				'post_status'    => 'publish',
-				'posts_per_page' => 1,
+				// More than one, as in get_previous_month_with_events().
+				'posts_per_page' => 10,
 				'no_found_rows'  => true,
 				'meta_query'     => array(
 					'relation'    => 'AND',
@@ -386,13 +414,20 @@ class SE_Calendar {
 		try {
 			// At first try to get the next event with the start date.
 			$query = new WP_Query( $query_args( 'se_event_date_start' ) );
-			if ( $query->have_posts() ) {
-				$next_event = $query->posts[0];
-			} else {
-				// If we don't have a next event with the start date, try with the end date.
+			foreach ( $query->posts as $date ) {
+				if ( $this->get_shown_day( $date ) > $next_date_time ) {
+					$next_event = $date;
+					break;
+				}
+			}
+
+			if ( ! $next_event ) {
+				// If we don't have a next event with the start date, an event may still run on into the next month.
 				$query = new WP_Query( $query_args( 'se_event_date_end' ) );
-				if ( $query->have_posts() ) {
-					$next_event = $query->posts[0];
+				foreach ( $query->posts as $date ) {
+					if ( $this->get_shown_day( $date, 'se_event_date_end' ) > $next_date_time ) {
+						return ( clone $next_date_time )->modify( '+1 day' )->setTime( 0, 0, 0 );
+					}
 				}
 			}
 		} finally {
@@ -402,9 +437,8 @@ class SE_Calendar {
 		if ( empty( $next_event ) ) {
 			return null;
 		}
-		// Get the start date of the next event.
-		$next_event_start_date = get_post_meta( $next_event->ID, 'se_event_date_start', true );
-		return is_numeric( $next_event_start_date ) ? se_create_date_time_from_timestamp( $next_event_start_date ) : null;
+
+		return $this->get_shown_day( $next_event );
 	}
 
 
@@ -448,8 +482,9 @@ class SE_Calendar {
 				$event['post_date_gmt'] = $parent_post->post_date_gmt;
 				$event['post_modified'] = $parent_post->post_modified;
 				// Add the meta.
-				$event['event_start_date']   = se_create_date_time_from_timestamp( $event['event_start_date'] );
-				$event['event_end_date']     = se_create_date_time_from_timestamp( $event['event_end_date'] );
+				$timezone                    = self::get_display_timezone( $event );
+				$event['event_start_date']   = se_create_date_time_from_timestamp( $event['event_start_date'], $timezone );
+				$event['event_end_date']     = se_create_date_time_from_timestamp( $event['event_end_date'], $timezone );
 				$event['hide_start_time']    = '1' === get_post_meta( $parent_post->ID, 'se_event_hide_start_time', true );
 				$event['hide_end_time']      = '1' === get_post_meta( $parent_post->ID, 'se_event_hide_end_time', true );
 				$event['open_in_new_window'] = (bool) get_post_meta( $parent_post->ID, 'se_event_open_in_new_window', true );
@@ -482,6 +517,21 @@ class SE_Calendar {
 
 
 	/**
+	 * Get the timezone to show a date in: the event's own for an all-day date, otherwise the site's.
+	 *
+	 * @since 2.4.3
+	 *
+	 * @param array $event_date A date from SE_Event_Query_Utils::get_event_dates_for_range().
+	 *
+	 * @return DateTimeZone
+	 */
+	private static function get_display_timezone( array $event_date ): DateTimeZone {
+		return empty( $event_date['event_all_day'] )
+			? wp_timezone()
+			: se_get_all_day_timezone( $event_date['event_id'], $event_date['event_start_date'] );
+	}
+
+	/**
 	 * Group event dates by the calendar day they render on ('Y-m-d' => dates).
 	 *
 	 * A date lands on every day it spans, from its start day to its end day.
@@ -499,8 +549,11 @@ class SE_Calendar {
 		$last_cell  = ( new DateTime( '@' . $range_end->getTimestamp() ) )->setTimezone( $range_end->getTimezone() )->setTime( 0, 0, 0 );
 
 		foreach ( $event_dates as $event_date ) {
-			$day      = se_create_date_time_from_timestamp( $event_date['event_start_date'] )->setTime( 0, 0, 0 );
-			$last_day = se_create_date_time_from_timestamp( $event_date['event_end_date'] )->setTime( 0, 0, 0 );
+			$timezone = self::get_display_timezone( $event_date );
+
+			// The day in that timezone, as a cell on the grid.
+			$day      = $this->create_date_time( se_create_date_time_from_timestamp( $event_date['event_start_date'], $timezone )->format( 'Y-m-d' ) );
+			$last_day = $this->create_date_time( se_create_date_time_from_timestamp( $event_date['event_end_date'], $timezone )->format( 'Y-m-d' ) );
 
 			// An end before its start is bad data; place it on the start day alone.
 			if ( $last_day < $day ) {
