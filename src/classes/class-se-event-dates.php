@@ -162,6 +162,7 @@ class SE_Event_Dates {
 		$event_id = $request->get_param( 'event_id' );
 		$dates    = $request->get_param( 'dates' );
 		$nonce    = $request->get_param( 'nonce' );
+		$timezone = $request->get_param( 'timezone' );
 
 		// Check if the nonce is valid.
 		if ( ! wp_verify_nonce( $nonce, 'se_event_nonce' ) ) {
@@ -194,6 +195,17 @@ class SE_Event_Dates {
 					'message' => __( 'You are not allowed to edit this event.', 'simple-events' ),
 				),
 				403
+			);
+		}
+
+		// Optional: sent when it changed along with the dates. An empty string means the site's timezone.
+		if ( null !== $timezone && '' !== $timezone && ! in_array( $timezone, timezone_identifiers_list( DateTimeZone::ALL_WITH_BC ), true ) ) {
+			return new WP_REST_Response(
+				array(
+					'code'    => 'invalid_timezone',
+					'message' => __( 'Invalid timezone provided.', 'simple-events' ),
+				),
+				400
 			);
 		}
 
@@ -261,6 +273,11 @@ class SE_Event_Dates {
 			if ( ! in_array( $existing_date_id, $kept_date_ids, true ) ) {
 				wp_delete_post( $existing_date_id, true );
 			}
+		}
+
+		// The timestamps above were worked out in this timezone, so save them together.
+		if ( null !== $timezone ) {
+			update_post_meta( $event_id, 'se_event_timezone', $timezone );
 		}
 
 		// Update the event version.

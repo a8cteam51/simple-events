@@ -38,6 +38,66 @@ async function readSaved( page ) {
 }
 
 /**
+ * Read an event and its dates from the server.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function readPost( page ) {
+	const { postId } = await readEditorState( page );
+	const post = await page.evaluate(
+		( id ) =>
+			window.wp.apiFetch( {
+				path: `/wp/v2/se-event/${ id }?context=edit`,
+			} ),
+		postId
+	);
+	const { dates } = await fetchChildDates( page, postId );
+
+	return { ...post, dates };
+}
+
+/**
+ * The IDs of the dates stored in the Event Information block's own markup.
+ *
+ * @param {string} content Raw post content.
+ */
+function datesInContent( content ) {
+	const [ , attributes ] = content.match(
+		/wp:simple-events\/event-info (\{.*?\}) \/-->/
+	);
+	return JSON.parse( attributes )
+		.eventDates.map( ( { id } ) => id )
+		.sort();
+}
+
+const isSync = ( url ) =>
+	/event-dates\/\d+\/sync/.test( decodeURIComponent( url.href ) );
+
+const failSync = ( route ) =>
+	route.fulfill( {
+		status: 500,
+		json: { code: 'server_error', message: 'No.' },
+	} );
+
+/**
+ * @param {import('@playwright/test').Page} page
+ */
+async function saveDraft( page ) {
+	await page.locator( '.editor-post-save-draft' ).click();
+	await waitForSaveQuiet( page, 1500 );
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ */
+async function autosave( page ) {
+	await page.evaluate( () =>
+		window.wp.data.dispatch( 'core/editor' ).autosave()
+	);
+	await waitForSaveQuiet( page, 1500 );
+}
+
+/**
  * Open the publish panel and return its confirm button.
  *
  * @param {import('@playwright/test').Page} page
@@ -245,5 +305,187 @@ test.describe( 'Event dates – every way of saving', () => {
 				.filter( { hasText: 'Failed to save event dates' } )
 				.first()
 		).toBeVisible();
+	} );
+
+	test( 'an autosave keeps a changed timezone and its dates together', async ( {
+		page,
+	} ) => {
+		await openNewEvent( page );
+		await setTitle( page, 'E2E Autosave Timezone' );
+		await clickAddDate( page );
+		await saveDraft( page );
+		const before = ( await readPost( page ) ).dates[ 0 ];
+
+		await page.evaluate( () => {
+			const [ id ] = window.wp.data
+				.select( 'core/block-editor' )
+				.getBlocksByName( 'simple-events/event-info' );
+			window.wp.data.dispatch( 'core/block-editor' ).selectBlock( id );
+			window.wp.data
+				.dispatch( 'core/edit-post' )
+				.openGeneralSidebar( 'edit-post/block' );
+		} );
+		const timezone = page.locator( '.se-timezone-label input' );
+		await timezone.click();
+		await timezone.pressSequentially( 'Asia/Tokyo' );
+		await page
+			.getByRole( 'option', { name: 'Asia/Tokyo', exact: true } )
+			.click();
+		await autosave( page );
+
+		const after = await readPost( page );
+		expect( after.dates[ 0 ].start_date ).not.toBe( before.start_date );
+		expect( after.meta.se_event_timezone ).toBe( 'Asia/Tokyo' );
+	} );
+
+	test( 'a date added while a save is running is kept for the next save', async ( {
+		page,
+	} ) => {
+		await openNewEvent( page );
+		await setTitle( page, 'E2E Change During Save' );
+		await clickAddDate( page );
+
+		let release;
+		const held = new Promise( ( resolve ) => ( release = resolve ) );
+		await page.route( isSync, async ( route ) => {
+			await held;
+			await route.continue();
+		} );
+		const sent = page.waitForRequest( ( request ) =>
+			isSync( new URL( request.url() ) )
+		);
+		await page.locator( '.editor-post-save-draft' ).click();
+		await sent;
+		await clickAddDate( page );
+		release();
+		await waitForSaveQuiet( page, 1500 );
+
+		const first = await readPost( page );
+		expect( first.dates ).toHaveLength( 1 );
+		const state = await readEditorState( page );
+		expect( state.isDirty ).toBe( true );
+		expect( state.eventDates ).toHaveLength( 2 );
+
+		await saveDraft( page );
+		const second = await readPost( page );
+		expect( second.dates ).toHaveLength( 2 );
+		expect( second.dates.map( ( { id } ) => id ) ).toContain(
+			first.dates[ 0 ].id
+		);
+		expect( ( await readEditorState( page ) ).isDirty ).toBe( false );
+	} );
+
+	test( 'an autosave still backs up the text when its dates cannot be saved', async ( {
+		page,
+	} ) => {
+		await openNewEvent( page );
+		await setTitle( page, 'E2E Before' );
+		await saveDraft( page );
+
+		await page.route( isSync, failSync );
+		await setTitle( page, 'E2E After' );
+		await clickAddDate( page );
+		await autosave( page );
+
+		const backedUp = await readPost( page );
+		expect( backedUp.title.raw ).toBe( 'E2E After' );
+		expect( backedUp.dates ).toHaveLength( 0 );
+		expect( ( await readEditorState( page ) ).isDirty ).toBe( true );
+
+		await page.unroute( isSync );
+		await saveDraft( page );
+		expect( ( await readPost( page ) ).dates ).toHaveLength( 1 );
+	} );
+
+	test( 'undo after a save cannot bring old dates back into the content', async ( {
+		page,
+	} ) => {
+		await openNewEvent( page );
+		await setTitle( page, 'E2E Undo' );
+		await clickAddDate( page );
+		await saveDraft( page );
+
+		// Reload, so the undo step below starts from a block holding one date.
+		const { postId } = await readEditorState( page );
+		await page.goto( `/wp-admin/post.php?post=${ postId }&action=edit` );
+		await page.waitForFunction(
+			() =>
+				window.wp?.data
+					?.select( 'core/block-editor' )
+					.getBlocksByName( 'simple-events/event-info' ).length
+		);
+		await page.evaluate( () => {
+			const [ id ] = window.wp.data
+				.select( 'core/block-editor' )
+				.getBlocksByName( 'simple-events/event-info' );
+			window.wp.data
+				.dispatch( 'core/block-editor' )
+				.updateBlockAttributes( id, { editMode: true } );
+		} );
+
+		// An ordinary undo step taken before the next date change.
+		await page.evaluate( () =>
+			window.wp.data.dispatch( 'core/block-editor' ).insertBlock(
+				window.wp.blocks.createBlock( 'core/paragraph', {
+					content: 'Undo me',
+				} )
+			)
+		);
+		await clickAddDate( page );
+		await saveDraft( page );
+		await page.evaluate( () =>
+			window.wp.data.dispatch( 'core/editor' ).undo()
+		);
+		await setTitle( page, 'E2E Undo – saved again' );
+		await saveDraft( page );
+
+		const { content, dates } = await readPost( page );
+		expect( content.raw ).not.toContain( 'Undo me' );
+		expect( dates ).toHaveLength( 2 );
+		expect( datesInContent( content.raw ) ).toEqual(
+			dates.map( ( { id } ) => id ).sort()
+		);
+	} );
+
+	test( 'saving from the Code editor saves the dates and the typed text', async ( {
+		page,
+	} ) => {
+		await openNewEvent( page );
+		await setTitle( page, 'E2E Code Editor' );
+		await clickAddDate( page );
+		await page.evaluate( () =>
+			window.wp.data.dispatch( 'core/editor' ).switchEditorMode( 'text' )
+		);
+		const text = page.locator( '.editor-post-text-editor' );
+		await text.fill(
+			( await text.inputValue() ) +
+				'\n\n<!-- wp:paragraph -->\n<p>Typed by hand</p>\n<!-- /wp:paragraph -->'
+		);
+		await saveDraft( page );
+
+		const { content, dates } = await readPost( page );
+		expect( dates ).toHaveLength( 1 );
+		expect( content.raw ).toContain( 'Typed by hand' );
+		expect( datesInContent( content.raw ) ).toEqual( [ dates[ 0 ].id ] );
+		expect( ( await readEditorState( page ) ).isDirty ).toBe( false );
+	} );
+
+	test( 'an autosave does not close an open date picker', async ( {
+		page,
+	} ) => {
+		await openNewEvent( page );
+		await setTitle( page, 'E2E Open Picker' );
+		await clickAddDate( page );
+		await canvas( page )
+			.locator( '.se-datetime-popover__button' )
+			.first()
+			.click();
+		const picker = page.locator( '.se-datetime-popover__set-datetime' );
+		await expect( picker ).toBeVisible();
+
+		await autosave( page );
+
+		expect( ( await readPost( page ) ).dates ).toHaveLength( 1 );
+		await expect( picker ).toBeVisible();
 	} );
 } );
