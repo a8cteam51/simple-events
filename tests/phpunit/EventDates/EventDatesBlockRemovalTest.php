@@ -197,4 +197,24 @@ class EventDatesBlockRemovalTest extends WP_UnitTestCase {
 			'Saving an event that still has the block must not touch its dates.'
 		);
 	}
+
+	/**
+	 * The block still counts as present when it sits inside another block.
+	 *
+	 * @return void
+	 */
+	public function test_saving_with_block_inside_a_group_keeps_dates() {
+		$ids = $this->create_event_with_date();
+
+		$this->save_content(
+			$ids['event_id'],
+			'<!-- wp:group --><div class="wp-block-group">' . $this->with_block . '</div><!-- /wp:group -->'
+		);
+
+		$this->assertSame(
+			'publish',
+			get_post_status( $ids['date_id'] ),
+			'Moving the Event Info block into a Group must not delete the dates.'
+		);
+	}
 }

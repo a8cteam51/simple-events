@@ -751,19 +751,8 @@ class SE_Event_Post_Type {
 			return;
 		}
 
-		$event  = get_post( $event_id );
-		$blocks = parse_blocks( $event->post_content );
-
-		$is_event_info_block_present = false;
-
-		foreach ( $blocks as $block ) {
-			if ( 'simple-events/event-info' === $block['blockName'] ) {
-				$is_event_info_block_present = true;
-				break;
-			}
-		}
-
-		if ( ! $is_event_info_block_present ) {
+		// has_block() also finds the block inside a Group or other container.
+		if ( ! has_block( 'simple-events/event-info', $event_id ) ) {
 			// Delete all the event dates, and the meta describing them, so the
 			// event stops advertising dates that no longer exist.
 			SE_Event_Dates::delete_all_event_dates( $event_id );
